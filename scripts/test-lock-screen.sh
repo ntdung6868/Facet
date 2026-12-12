@@ -1,12 +1,12 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-3.0-only
-# Build just the editor model and artwork on macOS, outside the iOS target.
+# Build the passcode theme model and importer on macOS, outside the iOS target.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/Sources/LockScreenChecks"
-cp Sources/Core/{LockScreenDesign,KeypadThemeImportSession}.swift Sources/App/{Brand,LockScreenArtwork}.swift \
+cp Sources/Core/{LockScreenDesign,KeypadThemeImportSession,PasscodeThemeErrorText}.swift \
    Tests/{LockScreenTests,KeypadImportStateTests}.swift "$work/Sources/LockScreenChecks/"
 cp Facet.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved "$work/"
 cat > "$work/Package.swift" <<'SWIFT'

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Real system Files taps against the production editor hosted in a simulator.
-// This target does not exercise Facet startup or device/native-cache access.
+// Readiness screenshots use synthetic in-memory inspection. Apply is never
+// tapped. This target does not exercise Facet startup or device cache access.
 import XCTest
 
 final class KeypadImportUITests: XCTestCase {
@@ -25,6 +26,17 @@ final class KeypadImportUITests: XCTestCase {
     private var count: XCUIElement { app.descendants(matching: .any)["keypad-preview-count"] }
     private var title: XCUIElement { app.descendants(matching: .any)["keypad-theme-title"] }
     private var success: XCUIElement { app.descendants(matching: .any)["keypad-import-success"] }
+    private var checkResult: XCUIElement {
+        app.descendants(matching: .any).matching(identifier: "keypad-check-result").firstMatch
+    }
+    private var checkError: XCUIElement {
+        app.descendants(matching: .any).matching(identifier: "keypad-check-error").firstMatch
+    }
+    private var retryButton: XCUIElement { app.buttons["keypad-check-retry"] }
+    private var navigationBar: XCUIElement { app.navigationBars["Passcode Theme"] }
+    private var form: XCUIElement { app.collectionViews.firstMatch }
+    private var applyButton: XCUIElement { navigationBar.buttons["keypad-apply-button"] }
+    private var restoreButton: XCUIElement { form.buttons["keypad-restore-button"] }
     private var failure: XCUIElement {
         app.descendants(matching: .any).matching(identifier: "keypad-import-error").firstMatch
     }
@@ -32,14 +44,27 @@ final class KeypadImportUITests: XCTestCase {
         app.buttons.matching(NSPredicate(format: "label ==[cd] %@ OR label ==[cd] %@", "Cancel", "Hủy")).firstMatch
     }
 
-    private func launch(language: String, style: String) {
+    private func launch(language: String, style: String, failFirstCheck: Bool = false) {
         app.launchArguments = ["-AppleLanguages", "(\(language))", "-AppleLocale", language == "vi" ? "vi_VN" : "en_US"]
         app.launchEnvironment["KEYPAD_UI_STYLE"] = style
+        app.launchEnvironment["KEYPAD_UI_INSPECTION"] = failFirstCheck ? "fail-once" : "ready"
         app.launch()
         XCTAssertTrue(importButton.waitForExistence(timeout: 15), "The production import control is missing")
         XCTAssertTrue(app.staticTexts["keypad-ui-harness"].exists)
-        XCTAssertTrue(importButton.label.contains(language == "vi" ? "Nhập" : "Import"),
-                      "Requested editor language was not loaded: " + importButton.label)
+        XCTAssertTrue(navigationBar.exists, "The feature title must remain English")
+        XCTAssertTrue(importButton.label.contains("Import"),
+                      "Passcode Theme must remain English under the requested launch language: " + importButton.label)
+        XCTAssertFalse(app.buttons["Wallpaper"].exists, "The removed Wallpaper option is still exposed")
+        XCTAssertFalse(app.buttons["Hình nền"].exists, "The removed Wallpaper option is still exposed")
+        XCTAssertFalse(app.buttons["keypad-check-button"].exists, "System inspection must start without a Check button")
+        if failFirstCheck {
+            XCTAssertTrue(checkError.waitForExistence(timeout: 15), "Automatic inspection did not show its failure inline")
+            XCTAssertFalse(checkResult.exists, "Failed inspection incorrectly reported ready")
+        } else {
+            XCTAssertTrue(checkResult.waitForExistence(timeout: 15), "System inspection did not run automatically on opening")
+            XCTAssertFalse(retryButton.exists, "Retry should only appear after a failed inspection")
+        }
+        verifyToolbarApply(enabled: false)
     }
 
     private func capture(_ name: String) {
@@ -47,6 +72,21 @@ final class KeypadImportUITests: XCTestCase {
         image.name = name
         image.lifetime = .keepAlways
         add(image)
+    }
+
+    private func verifyToolbarApply(enabled: Bool) {
+        XCTAssertTrue(applyButton.waitForExistence(timeout: 5), "Apply must be inside the navigation bar")
+        XCTAssertEqual(app.buttons.matching(identifier: "keypad-apply-button").count, 1,
+                       "Only one Apply control should be exposed")
+        XCTAssertEqual(applyButton.label, "Apply")
+        XCTAssertEqual(applyButton.isEnabled, enabled, "Apply readiness does not match the import and automatic inspection state")
+        let bar = navigationBar.frame
+        let button = applyButton.frame
+        XCTAssertGreaterThan(button.width, 0)
+        XCTAssertGreaterThan(button.midX, bar.midX, "Apply must be at the right side of the navigation bar")
+        XCTAssertGreaterThanOrEqual(button.minY, bar.minY - 2, "Apply is outside the top toolbar")
+        XCTAssertLessThanOrEqual(button.maxY, bar.maxY + 2, "Apply is outside the top toolbar")
+        XCTAssertFalse(form.buttons["keypad-apply-button"].exists, "Apply must not remain in a Form row")
     }
 
     private func wait(_ message: String, timeout: TimeInterval = 15, _ condition: @escaping () -> Bool) {
@@ -117,13 +157,69 @@ final class KeypadImportUITests: XCTestCase {
     private func verifyImport(_ filename: String, screenshot: String) {
         XCTAssertTrue(success.waitForExistence(timeout: 15), "Selecting the document did not publish an editor result")
         XCTAssertTrue(success.label.contains(filename), success.label)
+        XCTAssertTrue(success.label.hasPrefix("Imported"), "Import feedback must remain English: " + success.label)
         wait("The editor remained blocked after import") { self.importButton.isEnabled }
         capture(screenshot + "-import")
         scrollTo(count)
         wait("The imported 0–9 images did not reach the editor") { self.count.value as? String == "10" }
+        wait("The imported key thumbnails did not appear") {
+            (0...9).allSatisfy { digit in
+                self.app.descendants(matching: .any).matching(identifier: "keypad-image-\(digit)").firstMatch.exists
+            }
+        }
         XCTAssertTrue(title.label.contains((filename as NSString).deletingPathExtension), title.label)
         XCTAssertTrue(app.buttons["keypad-remove-button"].exists)
+        wait("Importing a complete theme did not enable Apply after automatic inspection") {
+            self.applyButton.exists && self.applyButton.isEnabled
+        }
+        verifyToolbarApply(enabled: true)
         capture(screenshot + "-preview")
+    }
+
+    private func verifyEnabledApplyPreview(_ screenshot: String) {
+        // Automatic inspection uses the production store's IO seam with a
+        // read-only memory fixture. No manual Check or Apply action is tapped.
+        XCTAssertFalse(app.buttons["keypad-check-button"].exists)
+        wait("A complete imported theme and inspected fixture did not enable Apply") {
+            self.applyButton.exists && self.applyButton.isEnabled && self.applyButton.isHittable
+        }
+        verifyToolbarApply(enabled: true)
+        capture(screenshot + "-enabled-toolbar-apply-fixture")
+        let buttonImage = XCTAttachment(screenshot: applyButton.screenshot())
+        buttonImage.name = screenshot + "-enabled-toolbar-apply-button"
+        buttonImage.lifetime = .keepAlways
+        add(buttonImage)
+    }
+
+    private func verifyRestoreIsLastAction(_ screenshot: String) {
+        XCTAssertTrue(form.exists, "The Passcode Theme form is missing")
+        let footerTop = app.staticTexts["keypad-ui-harness"].frame.minY
+        let viewport = form.frame
+        XCTAssertLessThanOrEqual(viewport.maxY, footerTop,
+                                 "The harness disclaimer must not overlay the editor's scroll viewport")
+        for _ in 0..<8 {
+            form.swipeUp()
+            guard restoreButton.exists else { continue }
+            let frame = restoreButton.frame
+            if frame.minY >= navigationBar.frame.maxY && frame.maxY <= viewport.maxY {
+                form.swipeUp()
+                if abs(restoreButton.frame.minY - frame.minY) < 1 { break }
+            }
+        }
+        XCTAssertTrue(restoreButton.exists, "Restore must remain reachable at the bottom of the form")
+        XCTAssertEqual(restoreButton.label, "Restore original passcode theme")
+        let restoreFrame = restoreButton.frame
+        XCTAssertGreaterThanOrEqual(restoreFrame.minY, navigationBar.frame.maxY)
+        XCTAssertLessThanOrEqual(restoreFrame.maxY, viewport.maxY,
+                                 "The complete Restore row must be visible inside the editor")
+        XCTAssertLessThanOrEqual(restoreFrame.maxY, footerTop,
+                                 "The harness disclaimer must not cover any part of Restore")
+        let laterButtons = form.descendants(matching: .button).allElementsBoundByIndex.filter {
+            $0.exists && $0.frame.width > 0 && $0.frame.height > 0 && $0.frame.minY > restoreFrame.maxY + 1
+        }
+        XCTAssertTrue(laterButtons.isEmpty,
+                      "Restore must be the final Form action; lower controls: " + laterButtons.map(\.label).joined(separator: ", "))
+        capture(screenshot + "-restore-last-action")
     }
 
     func testEnglishLightCancelReopenAndPASSTHM() {
@@ -134,32 +230,58 @@ final class KeypadImportUITests: XCTestCase {
         XCTAssertFalse(success.exists, "Cancelling a picker fabricated an import result")
         selectFile("FacetSample.passthm", screenshot: "EN-light-system-Files")
         verifyImport("FacetSample.passthm", screenshot: "EN-light")
+        verifyEnabledApplyPreview("EN-light")
+        verifyRestoreIsLastAction("EN-light")
     }
 
     func testEnglishDarkZIPFromFiles() {
         launch(language: "en", style: "dark")
         selectFile("FacetLocal.zip")
         verifyImport("FacetLocal.zip", screenshot: "EN-dark")
+        verifyEnabledApplyPreview("EN-dark")
+        verifyRestoreIsLastAction("EN-dark")
     }
 
-    func testVietnameseLightPASSTHMFromFiles() {
+    func testEnglishFeatureUnderVietnameseLocaleLightPASSTHM() {
         launch(language: "vi", style: "light")
         selectFile("FacetSample.passthm")
-        verifyImport("FacetSample.passthm", screenshot: "VI-light")
+        verifyImport("FacetSample.passthm", screenshot: "VI-locale-English-light")
     }
 
-    func testVietnameseDarkInvalidArchiveKeepsEditor() {
+    func testEnglishFeatureUnderVietnameseLocaleDarkInvalidArchiveKeepsEditor() {
         launch(language: "vi", style: "dark")
         selectFile("FacetSample.passthm")
-        verifyImport("FacetSample.passthm", screenshot: "VI-dark")
+        verifyImport("FacetSample.passthm", screenshot: "VI-locale-English-dark")
         let previousTitle = title.label
         selectFile("FacetBroken.passthm")
         XCTAssertTrue(failure.waitForExistence(timeout: 15), "A failed import did not leave visible error feedback")
-        capture("VI-dark-invalid-archive-error")
+        let englishFailure = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS %@", "Theme import failed")).firstMatch
+        XCTAssertTrue(englishFailure.exists, "Failed-import feedback must remain English")
+        capture("VI-locale-English-dark-invalid-archive-error")
         scrollTo(count)
         XCTAssertEqual(count.value as? String, "10", "A failed import cleared the previous key images")
         XCTAssertEqual(title.label, previousTitle, "A failed import renamed the previous theme")
         XCTAssertTrue(app.buttons["keypad-remove-button"].exists)
-        capture("VI-dark-invalid-archive-preserved-preview")
+        capture("VI-locale-English-dark-invalid-archive-preserved-preview")
+    }
+
+    func testAutomaticInspectionFailureCanRetryWithoutImport() {
+        launch(language: "en", style: "light", failFirstCheck: true)
+        XCTAssertTrue(importButton.isEnabled, "An inspection failure must not block theme import")
+        XCTAssertFalse(app.alerts.firstMatch.exists, "Automatic inspection errors should stay inline")
+        scrollTo(retryButton)
+        XCTAssertEqual(retryButton.label, "Retry")
+        XCTAssertTrue(retryButton.isEnabled, "A failed automatic inspection must offer Retry")
+        capture("EN-light-auto-inspection-failure")
+        retryButton.tap()
+        XCTAssertTrue(checkResult.waitForExistence(timeout: 15), "Retry did not complete the synthetic inspection")
+        wait("The recovered automatic inspection left stale failure controls") {
+            !self.checkError.exists && !self.retryButton.exists
+        }
+        verifyToolbarApply(enabled: false)
+        XCTAssertTrue(importButton.isEnabled)
+        XCTAssertFalse(success.exists, "Retry fabricated an imported theme")
+        capture("EN-light-auto-inspection-recovered-no-theme")
     }
 }

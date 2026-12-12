@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Uses synthetic images, an in-memory system filesystem and isolated macOS
-// metadata fixtures. Never touches iOS caches.
+// metadata/write fixtures. Never touches iOS caches or the access transport.
 import Foundation
 import ImageIO
 import UniformTypeIdentifiers
@@ -16,6 +16,7 @@ import Darwin
         defer { try? FileManager.default.removeItem(at: root) }
         let artwork = try (0...9).map { try png(size: 150, red: CGFloat($0 + 1) / 12, green: 0.7) }
         try filesystemMetadata(artwork: artwork[0])
+        try filesystemWriter(artwork: artwork[0])
         try applyAndRestore(in: root.appendingPathComponent("success"), artwork: artwork)
         try blockedTargets(in: root.appendingPathComponent("blocked"), artwork: artwork)
         try partialWriteRecovery(in: root.appendingPathComponent("partial"), artwork: artwork)
@@ -26,7 +27,7 @@ import Darwin
         try noChangeFailure(in: root.appendingPathComponent("nochange"), artwork: artwork)
         try missingRestoreTargets(in: root.appendingPathComponent("evicted"), artwork: artwork)
         try orientation(in: root.appendingPathComponent("orientation"), artwork: artwork)
-        print("Keypad filesystem metadata and artwork transaction checks passed")
+        print("Keypad filesystem metadata, existing-file writes and artwork transactions passed")
     }
 
     private static func path(_ digit: Int, locale: String = "en", text: String? = nil) -> String {
@@ -154,6 +155,171 @@ import Darwin
             print("Denied-traversal fixture skipped because the test process runs as root")
         }
         print("Real alias, literal allowlist, leaf/parent symlink, ENOENT, ENOTDIR and permission metadata checks passed")
+    }
+
+    private static func filesystemWriter(artwork: Data) throws {
+        let manager = FileManager.default
+        let fixture = "/private/var/tmp/FacetKeypadWriter-\(UUID().uuidString)"
+        let library = fixture + "/Library"
+        let cache = library + "/Caches/TelephonyUI-10"
+        try manager.createDirectory(atPath: cache, withIntermediateDirectories: true)
+        defer { try? manager.removeItem(atPath: fixture) }
+        let key = cache + "/other-0---white.png"
+        let url = URL(fileURLWithPath: key)
+        // A damaged existing image is also a legitimate restore target.
+        let original = Data(repeating: 0xa5, count: artwork.count + 512)
+        try original.write(to: url)
+        let filesystem = KeypadThemeFilesystem(libraryRoot: library)
+        let before = try filesystem.node(at: key)
+
+        func checkBytes(_ path: String, _ expected: Data) throws {
+            let actual = try Data(contentsOf: URL(fileURLWithPath: path))
+            precondition(actual == expected, "Existing-file writer produced unexpected bytes")
+        }
+        func writer(_ calls: KeypadThemeWriteCalls) -> KeypadThemeFilesystem {
+            KeypadThemeFilesystem(libraryRoot: library, writeCalls: calls)
+        }
+
+        try filesystem.writeExistingPNG(at: key, data: artwork)
+        try checkBytes(key, artwork)
+        let after = try filesystem.node(at: key)
+        precondition(after?.size == artwork.count && before?.identity == after?.identity,
+                     "Shorter replacement left trailing bytes or replaced the inode")
+        // Empty before-bytes can occur when rolling back an attempted repair of
+        // an already-truncated image. They still require fsync and exact length.
+        try filesystem.writeExistingPNG(at: key, data: Data())
+        try checkBytes(key, Data())
+        try filesystem.writeExistingPNG(at: String(key.dropFirst("/private".count)), data: artwork)
+        try checkBytes(key, artwork)
+
+        let missing = cache + "/other-9---white.png"
+        _ = failure { try filesystem.writeExistingPNG(at: missing, data: artwork) }
+        precondition(!manager.fileExists(atPath: missing), "Writer created a missing native image")
+        let missingCache = library + "/Caches/TelephonyUI-8"
+        _ = failure { try filesystem.writeExistingPNG(at: missingCache + "/other-9---white.png", data: artwork) }
+        precondition(!manager.fileExists(atPath: missingCache), "Writer created a cache directory")
+        let directoryKey = cache + "/other-8---white.png"
+        try manager.createDirectory(atPath: directoryKey, withIntermediateDirectories: false)
+        let outside = fixture + "/other-0---white.png"
+        let outsideOriginal = Data(repeating: 0x5a, count: artwork.count)
+        let marker = cache + "/_big"
+        try outsideOriginal.write(to: URL(fileURLWithPath: outside))
+        try original.write(to: URL(fileURLWithPath: marker))
+        let leafLink = cache + "/other-1---white.png"
+        try manager.createSymbolicLink(atPath: leafLink, withDestinationPath: key)
+        let cacheLink = library + "/Caches/TelephonyUI-9"
+        try manager.createSymbolicLink(atPath: cacheLink, withDestinationPath: cache)
+        for rejected in [cache, directoryKey, outside, marker, leafLink,
+                         cacheLink + "/other-0---white.png", cache + "/../TelephonyUI-10/other-0---white.png"] {
+            _ = failure { try filesystem.writeExistingPNG(at: rejected, data: artwork) }
+        }
+        _ = failure { try filesystem.writeExistingPNG(at: key, data: Data(repeating: 1, count: 2 * 1_048_576 + 1)) }
+        try checkBytes(key, artwork)
+        try checkBytes(outside, outsideOriginal)
+        try checkBytes(marker, original)
+
+        // Exercise the real descriptors with interrupted and short syscalls.
+        var calls = KeypadThemeWriteCalls()
+        var opens = 0, truncates = 0, writes = 0, syncs = 0, closes = 0
+        calls.open = { path, flags in
+            precondition(flags & (O_CREAT | O_TRUNC) == 0 && flags & O_NOFOLLOW != 0 && flags & O_NONBLOCK != 0)
+            opens += 1
+            if opens == 1 { errno = EINTR; return -1 }
+            return Darwin.open(path, flags)
+        }
+        calls.truncate = { descriptor, size in
+            truncates += 1
+            if truncates == 1 { errno = EINTR; return -1 }
+            return Darwin.ftruncate(descriptor, size)
+        }
+        calls.write = { descriptor, bytes, count in
+            writes += 1
+            if writes == 1 { errno = EINTR; return -1 }
+            return Darwin.write(descriptor, bytes, min(count, 11))
+        }
+        calls.synchronize = { descriptor in
+            syncs += 1
+            if syncs == 1 { errno = EINTR; return -1 }
+            return Darwin.fsync(descriptor)
+        }
+        calls.close = { descriptor in closes += 1; return Darwin.close(descriptor) }
+        try writer(calls).writeExistingPNG(at: key, data: artwork)
+        try checkBytes(key, artwork)
+        precondition(opens == 2 && truncates == 2 && writes > 2 && syncs == 2 && closes == 1)
+
+        // A different opened inode of the SAME size must be rejected before
+        // truncation. This models replacement between inspection and open.
+        var mismatched = KeypadThemeWriteCalls()
+        var mismatchCloses = 0
+        mismatched.open = { _, flags in Darwin.open(outside, flags) }
+        mismatched.truncate = { _, _ in preconditionFailure("Mismatched inode was truncated") }
+        mismatched.close = { descriptor in mismatchCloses += 1; return Darwin.close(descriptor) }
+        let mismatchError = failure { try writer(mismatched).writeExistingPNG(at: key, data: original) }
+        guard let issue = mismatchError as? KeypadThemeError, case .changed = issue else {
+            preconditionFailure("Opened-descriptor identity was not enforced")
+        }
+        precondition(mismatchCloses == 1)
+        try checkBytes(key, artwork)
+        try checkBytes(outside, outsideOriginal)
+
+        var denied = KeypadThemeWriteCalls()
+        denied.open = { _, _ in errno = EPERM; return -1 }
+        let deniedError = failure { try writer(denied).writeExistingPNG(at: key, data: original) } as NSError
+        precondition(deniedError.domain == NSPOSIXErrorDomain && deniedError.code == Int(EPERM))
+        precondition(deniedError.localizedDescription.contains("open:") && deniedError.localizedDescription.contains(key))
+        try checkBytes(key, artwork)
+        var truncateFailure = KeypadThemeWriteCalls()
+        truncateFailure.truncate = { _, _ in errno = EIO; return -1 }
+        let truncateError = failure { try writer(truncateFailure).writeExistingPNG(at: key, data: original) } as NSError
+        precondition(truncateError.code == Int(EIO) && truncateError.localizedDescription.contains("ftruncate:"))
+        try checkBytes(key, artwork)
+
+        var partial = KeypadThemeWriteCalls()
+        var partialCalls = 0, partialCloses = 0
+        partial.write = { descriptor, bytes, count in
+            partialCalls += 1
+            if partialCalls == 1 { return Darwin.write(descriptor, bytes, min(count, 7)) }
+            errno = ENOSPC
+            return -1
+        }
+        partial.close = { descriptor in partialCloses += 1; return Darwin.close(descriptor) }
+        let partialError = failure { try writer(partial).writeExistingPNG(at: key, data: artwork) } as NSError
+        precondition(partialError.code == Int(ENOSPC) && partialCloses == 1)
+        try checkBytes(key, Data(artwork.prefix(7)))
+        try filesystem.writeExistingPNG(at: key, data: artwork)
+
+        var zero = KeypadThemeWriteCalls()
+        zero.write = { _, _, _ in 0 }
+        let zeroError = failure { try writer(zero).writeExistingPNG(at: key, data: artwork) } as NSError
+        precondition(zeroError.code == Int(EIO), "A zero-byte write was mistaken for success")
+        try checkBytes(key, Data())
+        try filesystem.writeExistingPNG(at: key, data: artwork)
+        var syncFailure = KeypadThemeWriteCalls()
+        var syncFailureCloses = 0
+        syncFailure.synchronize = { _ in errno = EIO; return -1 }
+        syncFailure.close = { descriptor in syncFailureCloses += 1; return Darwin.close(descriptor) }
+        let syncError = failure { try writer(syncFailure).writeExistingPNG(at: key, data: artwork) } as NSError
+        precondition(syncError.code == Int(EIO) && syncError.localizedDescription.contains("fsync:") && syncFailureCloses == 1)
+        var closeFailure = KeypadThemeWriteCalls()
+        var failedCloses = 0
+        closeFailure.close = { descriptor in
+            failedCloses += 1
+            precondition(Darwin.close(descriptor) == 0)
+            errno = EINTR
+            return -1
+        }
+        let closeError = failure { try writer(closeFailure).writeExistingPNG(at: key, data: artwork) } as NSError
+        precondition(closeError.code == Int(EINTR) && closeError.localizedDescription.contains("close:") && failedCloses == 1)
+        try checkBytes(key, artwork)
+
+        if geteuid() != 0 {
+            precondition(chmod(key, mode_t(0o444)) == 0)
+            defer { _ = chmod(key, mode_t(0o600)) }
+            let permission = failure { try filesystem.writeExistingPNG(at: key, data: original) } as NSError
+            precondition(permission.domain == NSPOSIXErrorDomain && [Int(EACCES), Int(EPERM)].contains(permission.code))
+            try checkBytes(key, artwork)
+        }
+        print("Real existing-PNG writes: no create, shorter replacement, inode checks, interrupted/short/zero writes, sync/close errors and unchanged failures passed")
     }
 
     private static func applyAndRestore(in backup: URL, artwork: [Data]) throws {

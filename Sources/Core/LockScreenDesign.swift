@@ -5,58 +5,20 @@ import UniformTypeIdentifiers
 import ZIPFoundation
 
 struct LockScreenDesign: Codable, Equatable {
-    enum Palette: String, Codable, CaseIterable {
-        case dusk = "Dusk", lagoon = "Lagoon", ember = "Ember"
-    }
-
-    var palette: Palette = .dusk
-    var photo: Data?
-    var footnote = ""
-    var position = 0.815
-    var bold = false
-    var smallKeys = false
+    // Legacy saved records may contain additional fields. Codable ignores them;
+    // new records contain only the complete set of passcode key images.
     var digits: [Data] = []
-
-    static let limit = 90
-    var message: String {
-        footnote.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
-    }
-
-    // Only the text belongs in Apple's Lock Screen Message payload. Installation
-    // and supervision are managed by iOS, independently of Facet's editor.
-    func profile() throws -> Data {
-        let text = message
-        guard !text.isEmpty, footnote.count <= Self.limit, footnote.utf8.count <= 2048,
-              !text.unicodeScalars.contains(where: {
-                  CharacterSet.controlCharacters.contains($0) || $0.value == 0xFFFE || $0.value == 0xFFFF
-              }) else { throw DesignError.message }
-        let identifier = "com.huami.facet.lockscreen"
-        let payload: [String: Any] = [
-            "PayloadType": "com.apple.shareddeviceconfiguration",
-            "PayloadVersion": 1, "PayloadUUID": UUID().uuidString,
-            "PayloadIdentifier": identifier + ".message",
-            "LockScreenFootnote": text
-        ]
-        let profile: [String: Any] = [
-            "PayloadType": "Configuration", "PayloadVersion": 1,
-            "PayloadUUID": UUID().uuidString, "PayloadIdentifier": identifier,
-            "PayloadDisplayName": "Facet – " + L("Lock Screen Footnote"),
-            "PayloadContent": [payload]
-        ]
-        return try PropertyListSerialization.data(fromPropertyList: profile, format: .xml, options: 0)
-    }
 }
 
 enum DesignError: LocalizedError {
-    case message, photo, theme, size, render, saved
+    case theme, size, image, saved, name
     var errorDescription: String? {
         switch self {
-        case .message: return L("Enter a short, printable footnote.")
-        case .photo: return L("Choose a valid photo under 32 MB.")
-        case .theme: return L("Choose a ZIP or .passthm with one image per digit, 0–9.")
-        case .size: return L("This theme is too large. Use up to 16 MB and 256 entries.")
-        case .render: return L("Could not render the wallpaper.")
-        case .saved: return L("This saved theme cannot be opened.")
+        case .theme: return "Choose a ZIP or .passthm with one image per digit, 0–9."
+        case .size: return "This theme is too large. Use up to 16 MB and 256 entries."
+        case .image: return "Could not decode or encode a passcode key image."
+        case .saved: return "A saved passcode theme must contain ten valid key images."
+        case .name: return "Enter a name for this passcode theme."
         }
     }
 }
@@ -69,33 +31,47 @@ enum ThemeImages {
         return CGImageSourceCreateImageAtIndex(source, 0, nil)
     }
 
-    static func encoded(_ image: CGImage, type: UTType = .png) throws -> Data {
+    static func encoded(_ image: CGImage) throws -> Data {
         let output = NSMutableData()
-        guard let destination = CGImageDestinationCreateWithData(output, type.identifier as CFString, 1, nil)
-        else { throw DesignError.render }
+        guard let destination = CGImageDestinationCreateWithData(output, UTType.png.identifier as CFString, 1, nil)
+        else { throw DesignError.image }
         CGImageDestinationAddImage(destination, image, nil)
-        guard CGImageDestinationFinalize(destination) else { throw DesignError.render }
+        guard CGImageDestinationFinalize(destination) else { throw DesignError.image }
         return output as Data
     }
 
     // A new image also drops file metadata and normalizes orientation.
-    static func thumbnail(_ bytes: Data, digit: Bool = false) throws -> Data {
-        let error: DesignError = digit ? .theme : .photo
-        guard !bytes.isEmpty, bytes.count <= 32 * mb,
+    static func thumbnail(_ bytes: Data) throws -> Data {
+        guard !bytes.isEmpty, bytes.count <= 4 * mb,
               let source = CGImageSourceCreateWithData(bytes as CFData, nil),
               let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
               let w = props[kCGImagePropertyPixelWidth] as? Int,
               let h = props[kCGImagePropertyPixelHeight] as? Int,
               w > 0, h > 0, w <= 32_768, h <= 32_768,
-              w * h <= (digit ? 16 : 100) * 1_000_000 else { throw error }
+              w * h <= 16 * 1_000_000 else { throw DesignError.theme }
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: digit ? 384 : 3200
+            kCGImageSourceThumbnailMaxPixelSize: 384
         ]
         guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
-        else { throw error }
-        return try encoded(image, type: digit ? .png : .jpeg)
+        else { throw DesignError.theme }
+        return try encoded(image)
+    }
+
+    static func validateStoredDigits(_ digits: [Data]) throws {
+        guard digits.count == 10, digits.reduce(0, { $0 + $1.count }) <= 16 * mb else { throw DesignError.saved }
+        for bytes in digits {
+            guard !bytes.isEmpty, bytes.count <= 2 * mb,
+                  let source = CGImageSourceCreateWithData(bytes as CFData, nil),
+                  let type = CGImageSourceGetType(source), type as String == UTType.png.identifier,
+                  CGImageSourceGetCount(source) == 1,
+                  let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+                  let width = props[kCGImagePropertyPixelWidth] as? Int,
+                  let height = props[kCGImagePropertyPixelHeight] as? Int,
+                  (1...384).contains(width), (1...384).contains(height),
+                  CGImageSourceCreateImageAtIndex(source, 0, nil) != nil else { throw DesignError.saved }
+        }
     }
 
     static func read(_ url: URL, limit: Int) throws -> Data {
@@ -157,7 +133,7 @@ enum ThemeImages {
                 throw DesignError.theme
             }
             remaining -= data.count
-            images[digit] = try thumbnail(data, digit: true)
+            images[digit] = try thumbnail(data)
         }
         guard images.count == 10 else { throw DesignError.theme }
         return (0...9).compactMap { images[$0] }
@@ -198,7 +174,8 @@ struct LockScreenLibrary {
 
     func save(_ design: LockScreenDesign, name: String) throws -> Item {
         let item = Item(id: UUID(), name: String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(48)))
-        guard !item.name.isEmpty else { throw DesignError.saved }
+        guard !item.name.isEmpty else { throw DesignError.name }
+        try ThemeImages.validateStoredDigits(design.digits)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let data = try PropertyListEncoder().encode(Record(item: item, design: design))
         guard data.count <= 32 * 1_048_576 else { throw DesignError.size }
@@ -209,14 +186,14 @@ struct LockScreenLibrary {
     func list() throws -> [Item] {
         guard FileManager.default.fileExists(atPath: directory.path) else { return [] }
         let files = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
-        struct Header: Decodable { let item: Item }
         return files.compactMap { file in
             guard file.pathExtension == "plist",
                   let id = UUID(uuidString: file.deletingPathExtension().lastPathComponent),
-                  let bytes = try? Data(contentsOf: file, options: .mappedIfSafe),
-                  let header = try? PropertyListDecoder().decode(Header.self, from: bytes),
-                  header.item.id == id else { return nil }
-            return header.item
+                  let bytes = try? ThemeImages.read(file, limit: 32 * 1_048_576),
+                  let record = try? PropertyListDecoder().decode(Record.self, from: bytes),
+                  record.item.id == id,
+                  (try? ThemeImages.validateStoredDigits(record.design.digits)) != nil else { return nil }
+            return record.item
         }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
@@ -224,9 +201,8 @@ struct LockScreenLibrary {
         let bytes = try ThemeImages.read(url(item.id), limit: 32 * 1_048_576)
         let record = try PropertyListDecoder().decode(Record.self, from: bytes)
         let design = record.design
-        guard record.item.id == item.id, (0.67...0.89).contains(design.position),
-              design.footnote.count <= LockScreenDesign.limit,
-              design.digits.isEmpty || design.digits.count == 10 else { throw DesignError.saved }
+        guard record.item.id == item.id else { throw DesignError.saved }
+        try ThemeImages.validateStoredDigits(design.digits)
         return design
     }
 

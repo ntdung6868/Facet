@@ -1,93 +1,93 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import SwiftUI
-import PhotosUI
 import UniformTypeIdentifiers
 import UIKit
 
 @MainActor
 struct LockScreenTool: View {
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var design = LockScreenDesign()
-    @State private var keypad = true
-    @State private var photo: PhotosPickerItem?
     @StateObject private var themeImport = KeypadThemeImportSession(log: { message in
         FacetLog.shared.append("[KeypadImport] \(message)")
     })
     @State private var busy = false
+    @State private var busyTitle = "Working…"
     @State private var name = ""
     @State private var items: [LockScreenLibrary.Item] = []
     @State private var selected: (id: UUID, design: LockScreenDesign)?
     @State private var deleting: LockScreenLibrary.Item?
-    @State private var export: TemporaryExport?
     @State private var errorText: String?
-    @State private var confirmReset = false
-    @State private var confirmProfile = false
     @State private var confirmKeypadApply = false
     @State private var confirmKeypadRestore = false
     @State private var systemKeypad: KeypadThemeStore.Snapshot?
+    @State private var isCheckingSystemKeypad = false
+    @State private var systemKeypadCheckID = UUID()
+    @State private var startedSystemKeypadCheckID: UUID?
+    @State private var systemKeypadCheckError: String?
     @State private var systemKeypadMessage = ""
     @State private var artworkName = ""
+    @State private var hasSavedArtwork = false
     @State private var showKeypadDetails = false
-    @State private var showPreviewOptions = false
     @State private var showSaveEditor = false
     private let library = LockScreenLibrary()
+    private let keypadStore: KeypadThemeStore
 
-    private var pixels: CGSize { UIScreen.main.nativeBounds.size }
-    private var height: CGFloat { 390 * max(pixels.width, pixels.height) / min(pixels.width, pixels.height) }
+    init(keypadStore: KeypadThemeStore = .shared) {
+        self.keypadStore = keypadStore
+    }
+
+    private var canApply: Bool {
+        design.digits.count == 10 && systemKeypad?.canApply == true
+            && !isCheckingSystemKeypad && systemKeypadCheckError == nil
+    }
 
     var body: some View {
         Form {
-            Section {
-                Picker(L("Preview"), selection: $keypad) {
-                    Text(L("Keypad artwork")).tag(true)
-                    Text(L("Wallpaper")).tag(false)
-                }
-                .pickerStyle(.segmented)
-            } footer: {
-                Text(verbatim: "\(Brand.name) \(Brand.version) (\(Brand.build))").font(.caption2)
-            }
-            if keypad {
-                systemKeypadControls
-                keypadPreviewOptions
-            } else {
-                preview
-                systemFootnoteNotice
-                footnote
-                appearance
-                output
+            importSection
+            previewSection
+            systemSection
+            backupSection
+            if systemKeypad != nil || systemKeypadCheckError != nil || !systemKeypadMessage.isEmpty {
+                detailsSection
             }
             collection
-            Section {
-                Button(role: .destructive) { confirmReset = true } label: {
-                    Label(L("Reset editor"), systemImage: "arrow.counterclockwise")
+            restoreSection
+        }
+        .tint(.blue)
+        .disabled(busy || themeImport.isWorking)
+        .navigationTitle(Text(verbatim: "Passcode Theme"))
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    confirmKeypadApply = true
+                } label: {
+                    Text(verbatim: "Apply")
                 }
-                .accessibilityIdentifier("lockscreen-reset-button")
-                .confirmationDialog(L("Discard the current design?"), isPresented: $confirmReset) {
-                    Button(L("Reset editor"), role: .destructive) {
-                        design = LockScreenDesign()
-                        selected = nil
-                        name = ""
-                        artworkName = ""
-                        systemKeypadMessage = ""
-                        themeImport.clearFeedback()
+                .fontWeight(.semibold)
+                .disabled(busy || themeImport.isBusy || !canApply)
+                .accessibilityIdentifier("keypad-apply-button")
+                .confirmationDialog(String("Apply this passcode theme?"), isPresented: $confirmKeypadApply) {
+                    Button {
+                        applySystemKeypad()
+                    } label: {
+                        Text(verbatim: "Apply")
                     }
-                } message: { Text(L("Saved themes and installed profiles are unchanged.")) }
+                    Button(role: .cancel) {} label: {
+                        Text(verbatim: "Cancel")
+                    }
+                } message: {
+                    Text(verbatim: "Facet will save the existing key artwork, replace it with the imported images, and read the files back to verify the write.")
+                }
             }
         }
-        .disabled(busy || themeImport.isWorking)
-        .overlay { if busy { ProgressView().padding().background(.regularMaterial, in: Capsule()) } }
-        .navigationTitle(L("Lock Screen"))
-        .navigationBarTitleDisplayMode(.inline)
+        .overlay { if busy { busyOverlay } }
+        .animation(.easeInOut(duration: 0.18), value: busy)
         .task { await reload() }
-        .onChange(of: photo) { selection in
-            guard let selection else { return }
-            perform {
-                defer { photo = nil }
-                guard let bytes = try await selection.loadTransferable(type: Data.self) else {
-                    throw DesignError.photo
-                }
-                design.photo = try await Task.detached { try ThemeImages.thumbnail(bytes) }.value
-            }
+        .task(id: systemKeypadCheckID) { [attempt = systemKeypadCheckID] in
+            // A sheet dismissal may restart a view task. Only the initial
+            // request or an explicit Retry starts a new inspection.
+            guard startedSystemKeypadCheckID != attempt else { return }
+            await prepareSystemKeypad(attempt: attempt)
         }
         .onReceive(themeImport.$output) { output in
             guard let output, themeImport.acknowledge(output.id) else { return }
@@ -96,7 +96,6 @@ struct LockScreenTool: View {
             artworkName = output.filename
             systemKeypadMessage = ""
             selected = nil
-            keypad = true
         }
         .sheet(item: $themeImport.presentation) { presentation in
             KeypadThemePicker(session: themeImport, attempt: presentation.id)
@@ -105,164 +104,75 @@ struct LockScreenTool: View {
                     themeImport.pickerDismissed(attempt: presentation.id)
                 }
         }
-        .sheet(item: $export) { ShareSheet(export: $0) }
-        .alert(Brand.name, isPresented: Binding(get: { errorText != nil }, set: { if !$0 { errorText = nil } })) {
-            Button(L("OK"), role: .cancel) {}
-        } message: { Text(errorText ?? "") }
+        .alert(Brand.name, isPresented: Binding(
+            get: { errorText != nil },
+            set: { if !$0 { errorText = nil } }
+        )) {
+            Button(role: .cancel) {
+                errorText = nil
+            } label: {
+                Text(verbatim: "OK")
+            }
+        } message: {
+            Text(verbatim: errorText ?? "")
+        }
     }
 
-    private var preview: some View {
+    private var importSection: some View {
         Section {
-            artworkPreview
-                .frame(maxWidth: .infinity)
-        } header: { Text(L("Preview")) }
-        footer: {
-            Text(L("The clock is a preview. Check text placement in the iOS wallpaper editor."))
+            Button {
+                themeImport.present(diagnosticContext: "\(Brand.name) \(Brand.version) build=\(Brand.build)")
+            } label: {
+                actionLabel("Import Theme", systemImage: "square.and.arrow.down")
+            }
+            .accessibilityIdentifier("keypad-import-button")
+            importStatus
+        } header: {
+            Text(verbatim: "Import")
+        } footer: {
+            Text(verbatim: "Choose a .passthm or ZIP archive containing all 10 key images, 0–9.")
         }
     }
 
-    private var artworkPreview: some View {
-        let previewHeight: CGFloat = keypad ? 210 : 270
-        return LockScreenArtwork(design: design, height: height, keypad: keypad, preview: true)
-            .scaleEffect(previewHeight / height)
-            .frame(width: 390 * previewHeight / height, height: previewHeight)
-            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.12), lineWidth: 1)
+    private var previewSection: some View {
+        Section {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(verbatim: design.digits.isEmpty ? "No theme selected"
+                     : (artworkName.isEmpty ? "Imported theme" : artworkName))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("keypad-theme-title")
+                Text(verbatim: "\(design.digits.count) of 10 key images")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(Text(verbatim: "Key images"))
+                    .accessibilityValue(Text(verbatim: String(design.digits.count)))
+                    .accessibilityIdentifier("keypad-preview-count")
             }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(keypad ? L("Keypad preview") : L("Wallpaper") + " " + design.message)
-    }
-
-    @ViewBuilder private var keypadPreview: some View {
-        if dynamicTypeSize.isAccessibilitySize {
-            VStack(alignment: .leading, spacing: 16) {
-                artworkPreview.frame(maxWidth: .infinity)
-                currentArtwork
-            }
-        } else {
-            HStack(alignment: .center, spacing: 18) {
-                artworkPreview
-                currentArtwork
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-        }
-    }
-
-    private var currentArtwork: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(L("Current artwork"))
-                .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-            Text(verbatim: design.digits.isEmpty ? L("No theme selected")
-                 : (artworkName.isEmpty ? L("Imported keypad theme") : artworkName))
-                .font(.headline).fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("keypad-theme-title")
-            Label(String(format: L("%d of 10 key images"), design.digits.count),
-                  systemImage: design.digits.count == 10 ? "checkmark.circle.fill" : "circle.dashed")
-                .font(.subheadline)
-                .foregroundStyle(design.digits.count == 10 ? Color.green : Color.secondary)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(L("Key images"))
-                .accessibilityValue(String(design.digits.count))
-                .accessibilityIdentifier("keypad-preview-count")
-            Text(L("Importing updates this preview. Apply below to change the system keypad."))
-                .font(.caption).foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
             if !design.digits.isEmpty {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 5), spacing: 12) {
+                    ForEach(0..<min(design.digits.count, 10), id: \.self) { digit in
+                        PasscodeKeyThumbnail(data: design.digits[digit], digit: digit)
+                    }
+                }
+                .frame(maxWidth: 360)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 4)
+
                 Button(role: .destructive) {
-                    design.digits = []
+                    design = LockScreenDesign()
+                    name = ""
                     artworkName = ""
+                    selected = nil
                     systemKeypadMessage = ""
                     themeImport.clearFeedback()
                 } label: {
-                    Label(L("Remove imported keys"), systemImage: "xmark.circle")
-                        .frame(minHeight: 44, alignment: .leading)
+                    actionLabel("Remove Imported Theme", systemImage: "xmark.circle")
                 }
-                .font(.footnote).buttonStyle(.borderless)
                 .accessibilityIdentifier("keypad-remove-button")
             }
-        }
-    }
-
-    private var footnote: some View {
-        Section {
-            TextField(L("Your message"), text: $design.footnote, axis: .vertical)
-                .lineLimit(1...4)
-                .onChange(of: design.footnote) { value in
-                    design.footnote = String(value.prefix(LockScreenDesign.limit))
-                }
-            if !design.message.isEmpty {
-                Slider(value: $design.position, in: 0.67...0.89) {
-                    Text(L("Text position"))
-                } minimumValueLabel: { Image(systemName: "arrow.up") }
-                  maximumValueLabel: { Image(systemName: "arrow.down") }
-            }
         } header: {
-            HStack {
-                Text(L("Wallpaper message"))
-                Spacer()
-                Text(verbatim: "\(design.footnote.count)/\(LockScreenDesign.limit)").monospacedDigit()
-            }
-        } footer: {
-            Text(L("Anyone can see this message while your phone is locked."))
-        }
-    }
-
-    private var systemFootnoteNotice: some View {
-        Section {
-            Label(L("System footnote editing unavailable"), systemImage: "info.circle")
-            Text(L("Direct system footnote editing is unavailable with the current access method. Wallpaper text is part of the exported image."))
-                .font(.footnote).foregroundStyle(.secondary)
-        }
-    }
-
-    private var appearance: some View {
-        Section(L("Appearance")) {
-            appearanceControls
-        }
-    }
-
-    @ViewBuilder private var appearanceControls: some View {
-        HStack(spacing: 12) {
-            ForEach(LockScreenDesign.Palette.allCases, id: \.self) { palette in
-                Button {
-                    design.palette = palette
-                    design.photo = nil
-                } label: {
-                    VStack {
-                        RoundedRectangle(cornerRadius: 12)
-                            .fill(LinearGradient(colors: palette.colors, startPoint: .topLeading, endPoint: .bottomTrailing))
-                            .frame(height: 48)
-                            .overlay {
-                                if design.photo == nil && design.palette == palette {
-                                    Image(systemName: "checkmark.circle.fill").font(.title2).foregroundStyle(.white)
-                                }
-                            }
-                        Text(L(palette.rawValue)).font(.caption)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(design.photo == nil && design.palette == palette ? .isSelected : [])
-            }
-        }
-        PhotosPicker(selection: $photo, matching: .images) {
-            Label(L("Choose a photo"), systemImage: "photo.on.rectangle")
-        }
-        if !keypad || design.digits.isEmpty { Toggle(L("Bold text"), isOn: $design.bold) }
-    }
-
-    private var keypadPreviewOptions: some View {
-        Section {
-            DisclosureGroup(isExpanded: $showPreviewOptions) {
-                Toggle(L("Small keys"), isOn: $design.smallKeys)
-                appearanceControls
-            } label: {
-                Label(L("Preview appearance only"), systemImage: "paintpalette")
-            }
-        } footer: {
-            Text(L("These options change the preview only. Applied artwork keeps the system key sizes and background."))
+            Text(verbatim: "Current Theme")
         }
     }
 
@@ -271,297 +181,317 @@ struct LockScreenTool: View {
         case .idle:
             EmptyView()
         case .choosing:
-            Text(L("Choose a .passthm or ZIP file in Files."))
+            Text(verbatim: "Choose a .passthm or ZIP file in Files.")
                 .font(.footnote).foregroundStyle(.secondary)
         case .reading:
             HStack {
                 ProgressView()
-                Text(L("Reading selected theme…"))
-            }.font(.footnote)
+                Text(verbatim: "Reading selected theme…")
+            }
+            .font(.footnote)
         case .decoding:
             HStack {
                 ProgressView()
-                Text(L("Checking 0–9 key images…"))
-            }.font(.footnote)
+                Text(verbatim: "Checking 0–9 key images…")
+            }
+            .font(.footnote)
         case .succeeded:
-            Label(String(format: L("Imported 10 keys from %@."), themeImport.filename),
-                  systemImage: "checkmark.circle.fill")
+            actionLabel("Imported 10 keys from \(themeImport.filename).", systemImage: "checkmark.circle.fill")
                 .font(.footnote).foregroundStyle(.green)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(String(format: L("Imported 10 keys from %@."), themeImport.filename))
+                .accessibilityLabel(Text(verbatim: "Imported 10 keys from \(themeImport.filename)."))
                 .accessibilityIdentifier("keypad-import-success")
         case .cancelled:
-            Text(L("Theme import cancelled."))
+            Text(verbatim: "Theme import cancelled.")
                 .font(.footnote).foregroundStyle(.secondary)
         case .failed:
             VStack(alignment: .leading, spacing: 5) {
-                Label(L("Theme import failed"), systemImage: "exclamationmark.triangle")
+                actionLabel("Theme import failed", systemImage: "exclamationmark.triangle")
                     .foregroundStyle(.red)
-                Text(themeImport.failureMessage).textSelection(.enabled)
+                Text(verbatim: themeImport.failureMessage).textSelection(.enabled)
             }
             .font(.footnote)
             .accessibilityIdentifier("keypad-import-error")
         }
     }
 
-    private var systemKeypadControls: some View {
+    private var systemSection: some View {
         Section {
-            importStep
-            keypadPreview
-            checkStep
-            applyStep
+            if isCheckingSystemKeypad || startedSystemKeypadCheckID == nil {
+                HStack(spacing: 10) {
+                    ProgressView()
+                    Text(verbatim: "Preparing system keypad…")
+                }
+                .font(.footnote)
+                .accessibilityIdentifier("keypad-check-progress")
+            } else if let systemKeypadCheckError {
+                VStack(alignment: .leading, spacing: 5) {
+                    actionLabel("System keypad check failed", systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(.red)
+                    Text(verbatim: systemKeypadCheckError).textSelection(.enabled)
+                }
+                .font(.footnote)
+                .accessibilityIdentifier("keypad-check-error")
+                Button {
+                    guard !busy, !isCheckingSystemKeypad, !themeImport.isBusy else { return }
+                    systemKeypadCheckID = UUID()
+                } label: {
+                    actionLabel("Retry", systemImage: "arrow.clockwise")
+                }
+                .disabled(busy || isCheckingSystemKeypad || themeImport.isBusy)
+                .accessibilityIdentifier("keypad-check-retry")
+            } else if systemKeypad?.canApply == true {
+                actionLabel("System keypad ready", systemImage: "checkmark.circle.fill")
+                    .font(.footnote)
+                    .foregroundStyle(.green)
+                    .accessibilityIdentifier("keypad-check-result")
+                Text(verbatim: foundKeypadSummary)
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        } header: {
+            Text(verbatim: "System Keypad")
+        } footer: {
+            Text(verbatim: applyReadiness)
+        }
+    }
+
+    private var backupSection: some View {
+        Section {
+            LabeledContent {
+                Text(verbatim: hasSavedArtwork ? "Available" : "Not created yet")
+                    .foregroundStyle(.secondary)
+            } label: {
+                Text(verbatim: "Saved Key Artwork")
+            }
+        } header: {
+            Text(verbatim: "Backup")
+        } footer: {
+            Text(verbatim: "The saved artwork is the state before the first Facet apply. It may include a theme applied by EnsWilde or another app. Later changes keep that saved copy.")
+        }
+    }
+
+    private var restoreSection: some View {
+        Section {
+            Button(role: .destructive) {
+                confirmKeypadRestore = true
+            } label: {
+                actionLabel("Restore original passcode theme", systemImage: "arrow.uturn.backward")
+            }
+            // Backup availability is refreshed even when Apply fails. Restore
+            // does not depend on a successful system check or an imported theme.
+            .disabled(!hasSavedArtwork || isCheckingSystemKeypad || startedSystemKeypadCheckID == nil)
+            .accessibilityIdentifier("keypad-restore-button")
+            .confirmationDialog(String("Restore original passcode theme?"), isPresented: $confirmKeypadRestore) {
+                Button(role: .destructive) {
+                    restoreSystemKeypad()
+                } label: {
+                    Text(verbatim: "Restore original passcode theme")
+                }
+                Button(role: .cancel) {} label: {
+                    Text(verbatim: "Cancel")
+                }
+            } message: {
+                Text(verbatim: "This restores the artwork saved before the first Facet apply. It may include a theme applied by EnsWilde or another app.")
+            }
+        }
+    }
+
+    private var detailsSection: some View {
+        Section {
             if !operationSummary.isEmpty {
-                VStack(alignment: .leading, spacing: 6) {
-                    Label(L("Last result"), systemImage: "info.circle")
-                        .font(.subheadline.weight(.semibold))
-                    Text(operationSummary).font(.footnote).textSelection(.enabled)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(verbatim: "Last Result")
+                    Text(verbatim: operationSummary)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
                 }
             }
-            Button { confirmKeypadRestore = true } label: {
-                Label(L("Restore saved key artwork"), systemImage: "arrow.uturn.backward")
-            }
-            .accessibilityIdentifier("keypad-restore-button")
-                .confirmationDialog(L("Restore the saved system key images?"), isPresented: $confirmKeypadRestore) {
-                Button(L("Restore saved key artwork")) { restoreSystemKeypad() }
-            }
-            if systemKeypad != nil || !systemKeypadMessage.isEmpty { keypadDiagnostics }
-        } header: { Text(L("System keypad artwork")) }
-        footer: {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(L("Apply uses existing system image files and their sizes. A complete imported 0–9 theme and a successful check are required. Verify the result on your Lock Screen after applying."))
-                Text(L("The first backup saves the artwork already on this device, including a theme applied by another app."))
-            }
-        }
-    }
-
-    private var importStep: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            workflowStep(1, title: L("Choose artwork"), complete: design.digits.count == 10)
-            Button {
-                themeImport.present(diagnosticContext: "\(Brand.name) \(Brand.version) build=\(Brand.build)")
-            } label: {
-                Label(L("Import keypad theme"), systemImage: "square.and.arrow.down")
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.bordered).controlSize(.large)
-            .accessibilityIdentifier("keypad-import-button")
-            importStatus
-            Text(L("Import a ZIP or .passthm with a complete 0–9 keypad. TelephonyUI themes are supported."))
-                .font(.caption).foregroundStyle(.secondary)
-        }
-        .padding(.vertical, 4)
-    }
-
-    private var checkStep: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            workflowStep(2, title: L("Check this device"), complete: systemKeypad?.canApply == true)
-            Button {
-                perform {
-                    systemKeypad = nil
-                    systemKeypadMessage = ""
-                    do {
-                        let snapshot = try await Task.detached { try KeypadThemeStore.shared.inspect() }.value
-                        systemKeypad = snapshot
-                        systemKeypadMessage = String(format: L("Found %d keypad images in %d folders."),
-                                                    snapshot.targetCount, snapshot.directories.count)
-                    } catch {
-                        systemKeypadMessage = error.localizedDescription
-                        throw error
+            DisclosureGroup(isExpanded: $showKeypadDetails) {
+                VStack(alignment: .leading, spacing: 12) {
+                    if let systemKeypadCheckError {
+                        Text(verbatim: systemKeypadCheckError)
+                    }
+                    if !systemKeypadMessage.isEmpty {
+                        Text(verbatim: systemKeypadMessage)
+                    }
+                    if let systemKeypad {
+                        if !systemKeypad.directories.isEmpty {
+                            Text(verbatim: systemKeypad.directories.joined(separator: "\n"))
+                                .font(.caption.monospaced())
+                        }
+                        if !systemKeypad.issues.isEmpty {
+                            Text(verbatim: systemKeypad.issues.joined(separator: "\n\n"))
+                        }
                     }
                 }
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
             } label: {
-                Label(L("Check system keypad"), systemImage: "checkmark.shield")
-                    .frame(maxWidth: .infinity)
+                actionLabel("Diagnostics", systemImage: "doc.text.magnifyingglass")
             }
-            .buttonStyle(.bordered).controlSize(.large)
-            .accessibilityIdentifier("keypad-check-button")
-            if let systemKeypad {
-                Label(foundKeypadSummary, systemImage: systemKeypad.canApply ? "checkmark.circle.fill" : "exclamationmark.circle")
-                    .font(.footnote)
-                    .foregroundStyle(systemKeypad.canApply ? Color.green : Color.secondary)
-                if !systemKeypad.canApply {
-                    Text(L("The system keypad needs attention. Open Diagnostics for details."))
-                        .font(.footnote).foregroundStyle(.secondary)
-                }
-            } else {
-                Text(L("Check this device before applying artwork."))
-                    .font(.footnote).foregroundStyle(.secondary)
-            }
+            .accessibilityIdentifier("keypad-diagnostics")
         }
-        .padding(.vertical, 4)
-    }
-
-    private var applyStep: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            workflowStep(3, title: L("Apply artwork"))
-            Button { confirmKeypadApply = true } label: {
-                Label(L("Apply imported key artwork"), systemImage: "checkmark.circle")
-                    .font(.headline).frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.borderedProminent).controlSize(.large)
-            .disabled(design.digits.count != 10 || systemKeypad?.canApply != true)
-            .accessibilityIdentifier("keypad-apply-button")
-            .confirmationDialog(L("Apply artwork to the system keypad?"), isPresented: $confirmKeypadApply) {
-                Button(L("Apply imported key artwork")) { applySystemKeypad() }
-            } message: {
-                Text(L("Facet will back up the existing key images, replace their artwork, and read the files back to verify the write."))
-            }
-            Text(applyReadiness).font(.footnote).foregroundStyle(.secondary)
-        }
-        .padding(.vertical, 4)
-    }
-
-    private func workflowStep(_ number: Int, title: String, complete: Bool = false) -> some View {
-        HStack(spacing: 10) {
-            Group {
-                if complete { Image(systemName: "checkmark") }
-                else { Text(verbatim: String(number)) }
-            }
-            .font(.caption.weight(.bold))
-            .frame(width: 28, height: 28)
-            .foregroundStyle(complete ? Color.green : Color.accentColor)
-            .background((complete ? Color.green : Color.accentColor).opacity(0.12), in: Circle())
-            .accessibilityHidden(true)
-            Text(title).font(.headline)
-        }
-        .accessibilityAddTraits(.isHeader)
     }
 
     private var applyReadiness: String {
-        if design.digits.count != 10 { return L("Import a complete 0–9 theme to enable Apply.") }
-        guard let systemKeypad else { return L("Check the system keypad to enable Apply.") }
-        guard systemKeypad.canApply else { return L("Resolve the check results before applying. See Diagnostics.") }
-        return L("Ready to back up and replace the existing key artwork.")
+        if isCheckingSystemKeypad || startedSystemKeypadCheckID == nil {
+            return "You can import a theme while the system keypad is being prepared."
+        }
+        if systemKeypadCheckError != nil { return "Retry preparation to enable Apply. Your imported theme is kept." }
+        if design.digits.count != 10 { return "Import all 10 key images before applying a theme." }
+        return "Apply uses the existing system image sizes. Check your Lock Screen after applying to confirm the appearance."
     }
 
     private var foundKeypadSummary: String {
         guard let systemKeypad else { return "" }
-        return String(format: L("Found %d keypad images in %d folders."),
-                      systemKeypad.targetCount, systemKeypad.directories.count)
+        let folders = systemKeypad.directories.count
+        return "Found \(systemKeypad.targetCount) key images in \(folders) \(folders == 1 ? "folder" : "folders")."
     }
 
     private var operationSummary: String {
-        guard systemKeypadMessage != foundKeypadSummary else { return "" }
-        // Keep result and skipped-file counts visible; full paths live below.
-        return systemKeypadMessage.split(separator: "\n")
-            .prefix { !String($0).trimmingCharacters(in: .whitespaces).hasPrefix("/") }
+        // Keep the result and recovery status visible; full paths remain in
+        // Diagnostics. Omitting a path must not hide the lines that follow it.
+        systemKeypadMessage.split(separator: "\n")
+            .filter { !String($0).trimmingCharacters(in: .whitespaces).hasPrefix("/") }
+            .prefix(4)
             .joined(separator: "\n")
     }
 
-    private var keypadDiagnostics: some View {
-        DisclosureGroup(isExpanded: $showKeypadDetails) {
-            VStack(alignment: .leading, spacing: 12) {
-                if !systemKeypadMessage.isEmpty { Text(systemKeypadMessage) }
-                if let systemKeypad {
-                    if !systemKeypad.directories.isEmpty {
-                        Text(systemKeypad.directories.joined(separator: "\n"))
-                            .font(.caption.monospaced())
-                    }
-                    if !systemKeypad.issues.isEmpty {
-                        Text(systemKeypad.issues.joined(separator: "\n\n"))
-                    }
-                }
-            }
-            .font(.footnote).foregroundStyle(.secondary)
-            .textSelection(.enabled)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        } label: {
-            Label(L("Diagnostics"), systemImage: "doc.text.magnifyingglass")
+    private func prepareSystemKeypad(attempt: UUID) async {
+        guard attempt == systemKeypadCheckID, !Task.isCancelled, !isCheckingSystemKeypad else { return }
+        startedSystemKeypadCheckID = attempt
+        guard !busy else {
+            systemKeypadCheckError = "Another operation is in progress. Retry preparation when it finishes."
+            return
         }
-        .accessibilityIdentifier("keypad-diagnostics")
+        isCheckingSystemKeypad = true
+        systemKeypad = nil
+        systemKeypadCheckError = nil
+        let store = keypadStore
+        defer {
+            if systemKeypadCheckID == attempt {
+                isCheckingSystemKeypad = false
+                hasSavedArtwork = store.hasBackup
+            }
+        }
+        let inspection = Task.detached(priority: .userInitiated) {
+            try Task.checkCancellation()
+            return try store.inspect()
+        }
+        do {
+            let snapshot = try await withTaskCancellationHandler {
+                try await inspection.value
+            } onCancel: {
+                inspection.cancel()
+            }
+            try Task.checkCancellation()
+            guard systemKeypadCheckID == attempt else { return }
+            acceptSystemKeypad(snapshot)
+        } catch {
+            guard systemKeypadCheckID == attempt else { return }
+            systemKeypad = nil
+            systemKeypadCheckError = Task.isCancelled || error is CancellationError
+                ? "System keypad preparation was interrupted. Tap Retry."
+                : PasscodeThemeErrorText.message(error)
+        }
+    }
+
+    private func acceptSystemKeypad(_ snapshot: KeypadThemeStore.Snapshot) {
+        systemKeypad = snapshot
+        systemKeypadCheckError = snapshot.canApply ? nil
+            : (snapshot.issues.isEmpty
+               ? "A complete supported set of system key images is unavailable."
+               : snapshot.issues.joined(separator: "\n\n"))
+    }
+
+    private func refreshSystemKeypadAfterOperation() async {
+        let store = keypadStore
+        do {
+            let snapshot = try await Task.detached { try store.inspect() }.value
+            acceptSystemKeypad(snapshot)
+        } catch {
+            systemKeypad = nil
+            systemKeypadCheckError = PasscodeThemeErrorText.message(error)
+        }
     }
 
     private func applySystemKeypad() {
-        let digits = design.digits
-        perform {
-            let report = try await Task.detached { try KeypadThemeStore.shared.apply(digits: digits) }.value
-            systemKeypadMessage = String(format: L("Wrote and verified %d key images. Check the appearance on your Lock Screen."), report.fileCount)
-            systemKeypad = try? await Task.detached { try KeypadThemeStore.shared.inspect() }.value
+        guard canApply, !isCheckingSystemKeypad else { return }
+        let digits = design.digits, store = keypadStore
+        perform(title: "Applying passcode theme…") {
+            systemKeypadMessage = ""
+            do {
+                let report = try await Task.detached { try store.apply(digits: digits) }.value
+                systemKeypadMessage = "Wrote and verified \(report.fileCount) key images. Check the appearance on your Lock Screen."
+                await refreshSystemKeypadAfterOperation()
+            } catch {
+                systemKeypad = nil
+                systemKeypadCheckError = "The previous operation failed. Retry preparation before applying again."
+                systemKeypadMessage = PasscodeThemeErrorText.message(error)
+                showKeypadDetails = true
+                throw error
+            }
         }
     }
 
     private func restoreSystemKeypad() {
-        perform {
-            let report = try await Task.detached { try KeypadThemeStore.shared.restore() }.value
-            systemKeypadMessage = String(format: L("Restored and verified %d saved key images."), report.fileCount)
-            if !report.skippedPaths.isEmpty {
-                systemKeypadMessage += "\n" + String(format: L("Skipped %d missing cache files. Their backups were kept."), report.skippedPaths.count)
-                systemKeypadMessage += "\n" + report.skippedPaths.joined(separator: "\n")
-            }
-            systemKeypad = try? await Task.detached { try KeypadThemeStore.shared.inspect() }.value
-        }
-    }
-
-    @ViewBuilder private var output: some View {
-        Section {
-            Button {
-                perform {
-                    let data = try LockScreenArtwork.wallpaper(design, pixels: pixels)
-                    export = try TemporaryExport(data: data, name: "Facet-Wallpaper.png")
+        guard !isCheckingSystemKeypad, startedSystemKeypadCheckID != nil else { return }
+        let store = keypadStore
+        perform(title: "Restoring passcode theme…") {
+            systemKeypadMessage = ""
+            do {
+                let report = try await Task.detached { try store.restore() }.value
+                systemKeypadMessage = "Restored and verified \(report.fileCount) saved key images."
+                if !report.skippedPaths.isEmpty {
+                    systemKeypadMessage += "\nSkipped \(report.skippedPaths.count) missing cache files. Their backups were kept."
+                    systemKeypadMessage += "\n" + report.skippedPaths.joined(separator: "\n")
                 }
-            } label: {
-                Label(L("Export wallpaper"), systemImage: "square.and.arrow.up")
-                    .frame(maxWidth: .infinity)
+                await refreshSystemKeypadAfterOperation()
+            } catch {
+                systemKeypad = nil
+                systemKeypadCheckError = "The previous operation failed. Retry preparation before applying again."
+                systemKeypadMessage = PasscodeThemeErrorText.message(error)
+                showKeypadDetails = true
+                throw error
             }
-            .buttonStyle(.borderedProminent).controlSize(.large)
-        } footer: {
-            Text(L("Save the image, then select it in Settings → Wallpaper. The message is part of the image."))
-        }
-        Section {
-            Button(L("Export footnote profile")) { confirmProfile = true }
-                .disabled(design.message.isEmpty)
-                .confirmationDialog(L("Export a Lock Screen Message profile?"), isPresented: $confirmProfile) {
-                    Button(L("Export footnote profile")) {
-                        perform {
-                            export = try TemporaryExport(data: design.profile(), name: "Facet-Footnote.mobileconfig")
-                        }
-                    }
-                } message: {
-                    Text(L("Only the message is included. Exporting does not install the profile."))
-                }
-        } header: { Text(L("Supervised devices only")) }
-        footer: {
-            Text(L("iOS allows one Lock Screen Message profile. Review it with your administrator. Remove the profile to undo it."))
         }
     }
 
     private var collection: some View {
         Section {
             DisclosureGroup(isExpanded: $showSaveEditor) {
-                TextField(L("Theme name"), text: $name)
-                    .onChange(of: name) { name = String($0.prefix(48)) }
-                    .submitLabel(.done)
-                    .accessibilityIdentifier("lockscreen-theme-name")
+                TextField(text: $name) {
+                    Text(verbatim: "Theme name")
+                }
+                .onChange(of: name) { name = String($0.prefix(48)) }
+                .submitLabel(.done)
+                .accessibilityIdentifier("lockscreen-theme-name")
                 Button {
                     let snapshot = design, title = name, store = library
                     perform {
                         let item = try await Task.detached { try store.save(snapshot, name: title) }.value
                         await reload()
                         selected = (item.id, design)
-                        if !design.digits.isEmpty { artworkName = item.name }
+                        artworkName = item.name
                         name = ""
                         showSaveEditor = false
                     }
                 } label: {
-                    Label(L("Save as new theme"), systemImage: "square.and.arrow.down")
+                    actionLabel("Save as New Theme", systemImage: "square.and.arrow.down")
                 }
-                .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .disabled(design.digits.count != 10 || name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 .accessibilityIdentifier("lockscreen-save-button")
             } label: {
-                Label(L("Save current design"), systemImage: "plus.circle")
+                actionLabel("Save Current Theme", systemImage: "plus.circle")
             }
+            .disabled(design.digits.count != 10)
             .accessibilityIdentifier("lockscreen-save-editor")
             if items.isEmpty {
-                HStack(alignment: .top, spacing: 12) {
-                    Image(systemName: "square.stack").font(.title2).foregroundStyle(.secondary)
-                        .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text(L("No saved themes yet")).font(.subheadline.weight(.semibold))
-                        Text(L("Save the current design to reuse it later."))
-                            .font(.footnote).foregroundStyle(.secondary)
-                    }
-                }
-                .padding(.vertical, 8)
+                Text(verbatim: "No saved themes yet")
+                    .foregroundStyle(.secondary)
             }
             ForEach(items) { item in
                 Button {
@@ -577,9 +507,10 @@ struct LockScreenTool: View {
                 } label: {
                     HStack(spacing: 12) {
                         Image(systemName: "square.stack.fill")
-                            .foregroundStyle(Color.accentColor)
+                            .foregroundStyle(.blue)
                             .accessibilityHidden(true)
-                        Text(verbatim: item.name).foregroundStyle(.primary)
+                        Text(verbatim: item.name)
+                            .foregroundStyle(.primary)
                             .fixedSize(horizontal: false, vertical: true)
                         Spacer()
                         if selected?.id == item.id && selected?.design == design {
@@ -588,40 +519,116 @@ struct LockScreenTool: View {
                     }
                 }
                 .accessibilityIdentifier("lockscreen-saved-\(item.id.uuidString)")
-                .accessibilityValue(selected?.id == item.id && selected?.design == design ? L("Selected") : "")
+                .accessibilityValue(Text(verbatim: selected?.id == item.id && selected?.design == design ? "Selected" : ""))
                 .swipeActions {
-                    Button(L("Delete"), role: .destructive) { deleting = item }
+                    Button(role: .destructive) {
+                        deleting = item
+                    } label: {
+                        Text(verbatim: "Delete")
+                    }
                 }
             }
-        } header: { Text(L("Theme library")) }
-        footer: { Text(L("Saved themes include the message and images on this device. Swipe left to delete.")) }
-        .confirmationDialog(L("Delete saved theme?"), isPresented: Binding(
+        } header: {
+            Text(verbatim: "Theme Library")
+        } footer: {
+            Text(verbatim: "Themes are saved on this device. Swipe left to delete.")
+        }
+        .confirmationDialog(String("Delete saved theme?"), isPresented: Binding(
             get: { deleting != nil }, set: { if !$0 { deleting = nil } }
         ), presenting: deleting) { item in
-            Button(L("Delete"), role: .destructive) {
+            Button(role: .destructive) {
                 perform {
                     try library.delete(item)
                     if selected?.id == item.id { selected = nil }
                     await reload()
                 }
+            } label: {
+                Text(verbatim: "Delete")
             }
-        } message: { item in Text(verbatim: item.name) }
+            Button(role: .cancel) {} label: {
+                Text(verbatim: "Cancel")
+            }
+        } message: { item in
+            Text(verbatim: item.name)
+        }
+    }
+
+    private func actionLabel(_ title: String, systemImage: String) -> some View {
+        Label {
+            Text(verbatim: title)
+        } icon: {
+            Image(systemName: systemImage)
+        }
+    }
+
+    // Match the shared BusyOverlay used by Status Bar and System Tweaks while
+    // keeping this production view independently compilable in the UI harness.
+    private var busyOverlay: some View {
+        ZStack {
+            Color.black.opacity(0.35).ignoresSafeArea()
+            HStack(spacing: 10) {
+                ProgressView()
+                Text(verbatim: busyTitle).font(.subheadline.weight(.medium))
+            }
+            .padding(18)
+            .frame(maxWidth: 300, alignment: .leading)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .padding(.horizontal, 16)
+        }
     }
 
     private func reload() async {
         let store = library
+        defer { hasSavedArtwork = keypadStore.hasBackup }
         do { items = try await Task.detached { try store.list() }.value }
-        catch { errorText = error.localizedDescription }
+        catch { errorText = PasscodeThemeErrorText.message(error) }
     }
 
-    private func perform(_ operation: @escaping @MainActor () async throws -> Void) {
+    private func perform(title: String = "Working…", _ operation: @escaping @MainActor () async throws -> Void) {
         guard !busy, !themeImport.isBusy else { return }
+        busyTitle = title
         busy = true
         Task {
-            defer { busy = false }
+            defer {
+                hasSavedArtwork = keypadStore.hasBackup
+                busy = false
+            }
             do { try await operation() }
-            catch { errorText = error.localizedDescription }
+            catch { errorText = PasscodeThemeErrorText.message(error) }
         }
+    }
+}
+
+private struct PasscodeKeyThumbnail: View {
+    let data: Data
+    let digit: Int
+
+    var body: some View {
+        VStack(spacing: 4) {
+            ZStack {
+                // Native cache artwork can be white or black with transparent
+                // pixels. A neutral tile keeps either visible in both modes.
+                Color(white: 0.45)
+                if let image = UIImage(data: data) {
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFit()
+                } else {
+                    Image(systemName: "exclamationmark.triangle")
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .aspectRatio(1, contentMode: .fit)
+            .frame(maxWidth: 56)
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            Text(verbatim: String(digit))
+                .font(.caption2.monospacedDigit())
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: "Key \(digit)"))
+        .accessibilityIdentifier("keypad-image-\(digit)")
     }
 }
 

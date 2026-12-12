@@ -1,6 +1,6 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-3.0-only
-# Test production import UI in an isolated simulator host, without native access.
+# Test production Passcode Theme UI in a simulator host without native access.
 set -euo pipefail
 keypad_repo=$(cd "$(dirname "$0")/.." && pwd)
 keypad_results="${KEYPAD_UI_RESULT_DIR:-${RUNNER_TEMP:-$keypad_repo/build}/facet-keypad-ui-results}"
@@ -31,7 +31,11 @@ import sys
 root = Path(sys.argv[1])
 lines = ["Facet production-component simulator UI harness", "Exit status: " + sys.argv[2],
          "Native access: unavailable; no hotd0g transport is linked.",
-         "Scope: actual Apple Files taps, cancellation/reopen, PASSTHM/ZIP import, malformed archive, EN/VI light/dark.",
+         "Scope: actual Apple Files taps, cancellation/reopen, PASSTHM/ZIP import, malformed archives, automatic inspection and failure/retry.",
+         "Language: English Passcode Theme under English and Vietnamese launch locales; no Wallpaper option.",
+         "Appearance: light/dark screenshots of enabled top-right toolbar Apply after automatic in-memory inspection and import.",
+         "Placement: Apply belongs to the navigation bar; Restore is the last Form action at the bottom.",
+         "Apply is never tapped; the fixture writer always throws. These screenshots do not verify device access or writes.",
          "Not covered: full-app startup/navigation, physical device writes, iCloud or third-party file providers.",
          "Fixtures: synthetic color PNGs only; no uploaded user artwork.",
          "Harness Info exposes only its Documents fixture folder for Files navigation.", ""]
@@ -86,26 +90,46 @@ IFS=$'\t' read -r keypad_runtime keypad_device_type <<< "$keypad_choice"
 keypad_project="$keypad_work/project"
 mkdir -p "$keypad_project/Harness" "$keypad_project/UITests"
 keypad_sources=(Sources/App/Brand.swift Sources/App/FacetLog.swift
-    Sources/App/LockScreenTool.swift Sources/App/LockScreenArtwork.swift Sources/App/TemporaryExport.swift
-    Sources/Core/LockScreenDesign.swift Sources/Core/KeypadThemeImportSession.swift Sources/Core/KeypadThemeStore.swift)
+    Sources/App/LockScreenTool.swift Sources/App/TemporaryExport.swift
+    Sources/Core/LockScreenDesign.swift Sources/Core/PasscodeThemeErrorText.swift
+    Sources/Core/KeypadThemeImportSession.swift Sources/Core/KeypadThemeStore.swift)
 for source in "${keypad_sources[@]}"; do
     mkdir -p "$keypad_project/$(dirname "$source")"
     cp "$keypad_repo/$source" "$keypad_project/$source"
     cmp "$keypad_repo/$source" "$keypad_project/$source"
 done
 cp -R "$keypad_repo/Sources/Assets.xcassets" "$keypad_project/Sources/"
-for language in en vi zh-Hans zh-Hant; do
-    mkdir -p "$keypad_project/Sources/Resources/$language.lproj"
-    cp "$keypad_repo/Sources/Resources/$language.lproj/Localizable.strings" \
-       "$keypad_project/Sources/Resources/$language.lproj/Localizable.strings"
+for keypad_strings in "$keypad_repo"/Sources/Resources/*.lproj/Localizable.strings; do
+    test -f "$keypad_strings" || continue
+    keypad_language_directory=$(basename "$(dirname "$keypad_strings")")
+    mkdir -p "$keypad_project/Sources/Resources/$keypad_language_directory"
+    cp "$keypad_strings" "$keypad_project/Sources/Resources/$keypad_language_directory/Localizable.strings"
 done
 cp "$keypad_repo/Tests/UITests/KeypadUIHarnessApp.swift" "$keypad_project/Harness/"
 cp "$keypad_repo/Tests/UITests/KeypadImportUITests.swift" "$keypad_project/UITests/"
 cp "$keypad_repo/Tests/UITests/KeypadUIHarness.yml" "$keypad_project/project.yml"
 python3 - "$keypad_repo" "$keypad_project" "$keypad_results" "${keypad_sources[@]}" <<'PY'
 from pathlib import Path
-import hashlib, json, plistlib, sys
+import hashlib, json, plistlib, re, sys
 repo, project, result = map(Path, sys.argv[1:4])
+# Keep review screenshots on the same version/build as the real app, without
+# adding a YAML dependency or changing any production build configuration.
+production_spec = (repo / "project.yml").read_text()
+harness_spec = (project / "project.yml").read_text()
+versions = {}
+for setting in ("MARKETING_VERSION", "CURRENT_PROJECT_VERSION"):
+    pattern = r"(?m)^\s*" + re.escape(setting) + r":\s*[\"']?([0-9]+(?:\.[0-9]+)*)[\"']?\s*$"
+    values = re.findall(pattern, production_spec)
+    if len(values) != 1:
+        raise SystemExit("Expected one numeric production " + setting)
+    versions[setting] = values[0]
+    harness_spec, replacements = re.subn(
+        r"(?m)^(\s*" + re.escape(setting) + r":)\s*[^\r\n]*$",
+        lambda match: match.group(1) + " " + json.dumps(values[0]), harness_spec)
+    if replacements != 1:
+        raise SystemExit("Expected one harness " + setting)
+(project / "project.yml").write_text(harness_spec)
+print("UI harness production version: " + versions["MARKETING_VERSION"] + " (" + versions["CURRENT_PROJECT_VERSION"] + ")")
 info = plistlib.loads((repo / "Info.plist").read_bytes())
 info["CFBundleDisplayName"] = "Facet UI Harness"
 info["UIFileSharingEnabled"] = True

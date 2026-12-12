@@ -23,7 +23,6 @@
 	<key>CFBundleLocalizations</key>
 	<array>
 		<string>en</string>
-		<string>vi</string>
 		<string>zh-Hans</string>
 		<string>zh-Hant</string>
 	</array>
@@ -68,6 +67,6 @@
 		</dict>
 	</array>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Choose a photo for a wallpaper, custom icon, or Wallet card.</string>
+	<string>Choose a photo for a custom icon or Wallet card.</string>
 </dict>
 </plist>

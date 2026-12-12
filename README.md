@@ -22,46 +22,34 @@ An iOS customization utility for Wallet card artwork, status bar overrides, glob
 | Category | Tools |
 | --- | --- |
 | Wallet Card Face | Browse Wallet passes, card detail page, interactive drag & pinch-to-zoom crop (`1536×969`), automatic backup, backup history & one-tap restore |
-| Lock Screen | Wallpaper editor, saved designs, message profiles for supervised devices, and system keypad artwork import, backup and restore |
+| Passcode Theme | Import ZIP / `.passthm` digit artwork, preview all ten keys, check system caches, apply with a verified backup, and restore saved artwork |
 | Custom App Icons | Replace Home Screen app icons with square drag/zoom crop, auto-hide original apps in place, single or full layout restore |
 | Status Bar | Carrier name (dual-SIM), cellular bars, clock text, battery percentage, Wi-Fi bars, restore original |
 | Global Preferences | Status bar build version, freeze Clock icon second hand, Metal performance HUD, accessory developer mode |
 | Call Recording Tones | Silence call recording start/stop disclosure tones, automatic backup & restore |
 | Refresh SpringBoard | Built-in NeoSpring respring |
-| Diagnostics & Languages | Built-in log viewer; English, Simplified Chinese, Traditional Chinese, plus Vietnamese for the Lock Screen editor |
+| Diagnostics & Languages | Built-in log viewer; English, Simplified Chinese and Traditional Chinese. Passcode Theme uses English. |
 
-### Lock Screen
+### Passcode Theme
 
-Open **Tools → Lock Screen**. **Keypad artwork** opens first, with a theme preview and the import, check and apply actions together. **Wallpaper** remains a separate mode.
+Open **Tools → Passcode Theme**. This tool uses the same native Form sections and action rows as the other Facet tools. Its labels, import status, result messages and diagnostics are in English. The incomplete Vietnamese resource pack from earlier builds has been removed, so Vietnamese-language devices use the app's English fallback instead of a partially translated interface.
 
-#### Wallpaper text and the system Footnote
+**Import Theme** accepts ZIP or ZIP-based `.passthm` archives containing a complete 0–9 image set, including TelephonyUI filenames such as `en-2-A B C--white.png`. The tool displays the actual ten key images in a compact grid. Import progress and any error remain visible after Files closes. Saved themes contain the digit images only; complete older digit themes remain loadable.
 
-**Direct editing of the system Lock Screen Footnote is unavailable with the current access method.** Its known `SharedDeviceConfiguration.plist` target is under `/var/containers/Shared/SystemGroup`, outside [hotd0g's documented supported mobile roots](https://github.com/lostfnm/hotd0g). Finding the file in another file manager does not grant Facet access to it. The [path used by Nugget](https://github.com/leminlimez/Nugget/blob/main/src/tweaks/basic_plist_locations.py) is a reference for investigation, not a verified writable target on iOS 27.3 RC.
+1. Open the tool and import a theme. Facet automatically examines existing PNG caches in `TelephonyUI-8`, `TelephonyUI-9` and `TelephonyUI-10` under `/private/var/mobile/Library/Caches`. Import stays available while preparation runs. A failed check displays the reason and a retry action; no manual check is required in the normal flow. Apply becomes available once the imported theme and system keypad are both ready.
+2. Select **Apply** in the top-right toolbar, matching the other Facet tools. Facet prepares artwork at the existing images' native sizes, saves persistent copies of the originals, writes replacements, and reads the files back to verify them. A failed operation attempts to restore the prior bytes and reports any recovery failure. Apply uses the native toolbar style in both light and dark appearances.
+3. Check the actual Lock Screen appearance. **File readback verifies the written bytes; appearance and cache reload behavior still require physical-device validation, including on iOS 27.3 RC.** Facet does not automatically respring or reboot.
+4. Use **Restore original passcode theme** in the final section at the bottom to restore and verify the saved artwork. The first backup contains the images on the phone before Facet changed them, including artwork installed by another app; it is not necessarily Apple's factory artwork.
 
-In **Wallpaper**, choose a color palette or photo, enter an optional public message, adjust its position, and export a PNG. The message is drawn into that image. Save the image and select it in **Settings → Wallpaper**. Preview clocks and keypad buttons are excluded from the PNG. To remove the image text, switch wallpapers or export a new image with an empty message.
+Keypad writes use the Library access already obtained for inspection, without a mandatory second grant for each TelephonyUI directory. The existing-file writer validates the opened descriptor before truncation, handles interrupted and partial writes, checks synchronization, and retains transaction readback and recovery. Device errors identify the failing operation. Cache discovery and unsupported image layouts can also prevent Apply from becoming available.
 
-For supervised devices, **Export footnote profile** creates an unsigned, text-only [Apple Lock Screen Message profile](https://developer.apple.com/documentation/devicemanagement/lockscreenmessage). This route requires device supervision. Review the profile with the device administrator before installation; iOS permits one such payload. Exporting a profile does not install it, and resetting the editor does not remove an installed profile.
+#### Verification
 
-#### System keypad artwork
+On macOS 13 or later with a Swift 5.9+ toolchain, `scripts/test-lock-screen.sh` checks the archive parser, staged import lifecycle, saved themes and migration of complete older digit themes. The first run fetches the pinned ZIPFoundation dependency.
 
-**Import keypad theme** accepts ZIP or ZIP-based `.passthm` archives containing a complete 0–9 image set, including TelephonyUI filenames such as `en-2-A B C--white.png`. The importer checks the archive contents after selection. You can preview the artwork and save it in the local theme library. The preview does not accept passcodes.
+`scripts/test-keypad-artwork.sh` tests the production path helper and existing-file writer on isolated real macOS files: replacement with shorter data, missing-file preservation, `/var` aliases, and rejection of symbolic links, directories and disallowed paths. Additional tests cover interrupted/partial writes and recovery failures. These checks do not exercise iOS access grants.
 
-The selected file is handed directly to a persistent import session. Reading, validation, the ten-key result and errors remain visible after Files closes. The editor shows the selected theme and the app version/build, so an imported theme is distinguishable from a system apply operation. Native cache inspection uses filesystem metadata; Foundation shortening `/private/var` to `/var` does not by itself mark a real directory as a symbolic link. Access and file-type failures retain their diagnostic details.
-
-To try the artwork on the system keypad:
-
-1. Import a complete theme, then select **Check system keypad**. Facet examines existing PNG caches in `TelephonyUI-8`, `TelephonyUI-9` and `TelephonyUI-10` under `/private/var/mobile/Library/Caches`. A successful check must find a complete supported 0–9 set before Apply is enabled.
-2. Select **Apply imported key artwork**. Facet prepares artwork at the existing images' native sizes, saves persistent copies of the originals, writes the replacement images, and reads the files back to verify them. It attempts to roll back failed writes and reports any rollback failure.
-3. Check the actual Lock Screen appearance. **File readback verifies the written bytes; appearance and cache reload behavior still require on-device validation, including on iOS 27.3 RC.** Facet does not automatically respring or reboot.
-4. Use **Restore saved key artwork** to restore and verify the saved images. The first backup contains the artwork already on the phone before Facet changed it, including artwork installed by another app; it is not necessarily Apple's factory artwork.
-
-Cache discovery, file access or unsupported image layouts can prevent Apply from becoming available. The implementation targets detected existing files; it does not assume that every iOS version uses the same cache folder or filenames. Palette, photo, text position and Small keys controls affect the preview or wallpaper; applying keypad artwork uses the imported digit images and the system images' native dimensions.
-
-To check the editor and renderer on macOS 13 or later, run `scripts/test-lock-screen.sh` with a Swift 5.9+ toolchain. The first run fetches the pinned ZIPFoundation dependency. These tests do not establish that system cache writes or their visual effect work on an iPhone.
-
-`scripts/test-keypad-artwork.sh` also tests the live path-classification helper against real isolated macOS directories, `/var` aliases, symbolic links and permission failures, alongside synthetic backup/write/rollback checks. `scripts/test-lock-screen.sh` exercises the observable import session, result delivery, cancellation, errors and stale callbacks in addition to archive validation.
-
-With Xcode, an iOS Simulator runtime and XcodeGen installed, `scripts/test-keypad-ui.sh` tests the unchanged production editor and importer in an isolated simulator host. It selects synthetic `.passthm` and ZIP files through Apple's Files picker, checks cancellation/reopening and preservation of the current theme after a malformed import, and captures English/Vietnamese light/dark screenshots. Native access is unavailable in this host. Full-app startup, physical-device cache changes, iCloud and third-party file providers remain outside this UI test's scope. The script retains its logs, source hashes and result bundle in `KEYPAD_UI_RESULT_DIR`, defaulting to `$RUNNER_TEMP/facet-keypad-ui-results` in CI, and fails explicitly if its prerequisites are missing.
+With Xcode, an iOS Simulator runtime and XcodeGen installed, `scripts/test-keypad-ui.sh` exercises the production screen and importer in an isolated simulator host. It selects synthetic `.passthm` and ZIP files through Apple's Files picker, checks cancellation/reopening and preservation after an invalid import, and verifies English feature text with English and Vietnamese launch languages. It checks automatic preparation using read-only, in-memory keypad fixtures. Light/dark screenshots include the enabled top-right Apply button and the final Restore action. The harness cannot write system files and never reports a successful native apply. Full-app startup, physical-device cache changes, iCloud and third-party file providers remain outside this UI test's scope. Logs, source hashes and screenshots are retained in `KEYPAD_UI_RESULT_DIR` (CI defaults to `$RUNNER_TEMP/facet-keypad-ui-results`).
 
 ## Screenshots
 

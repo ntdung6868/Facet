@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Changes only existing TelephonyUI digit artwork. This does not change a passcode,
-// authentication, key sizing, wallpaper, supervision, or LockScreenFootnote.
+// authentication or system key sizing.
 import Foundation
 import ImageIO
 import UniformTypeIdentifiers
@@ -9,14 +9,27 @@ import Darwin
 
 struct KeypadThemeNode {
     enum Kind: Equatable { case directory, regularFile, symbolicLink, other }
+    struct Identity: Equatable {
+        let device: dev_t
+        let inode: ino_t
+        let type: mode_t
+
+        init(_ metadata: stat) {
+            device = metadata.st_dev
+            inode = metadata.st_ino
+            type = metadata.st_mode & mode_t(S_IFMT)
+        }
+    }
     let kind: Kind
     let size: Int
     let detail: String?
+    let identity: Identity?
 
-    init(kind: Kind, size: Int, detail: String? = nil) {
+    init(kind: Kind, size: Int, detail: String? = nil, identity: Identity? = nil) {
         self.kind = kind
         self.size = size
         self.detail = detail
+        self.identity = identity
     }
 
     var diagnosticDescription: String { detail ?? String(describing: kind) }
@@ -40,24 +53,24 @@ enum KeypadThemeError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .unavailable(let detail):
-            return L("Native keypad artwork is unavailable.") + "\n" + detail
+            return "Native keypad artwork is unavailable." + "\n" + detail
         case .invalidImages:
-            return L("Choose a complete set of ten valid PNG key images.")
+            return "Choose a complete set of ten valid PNG key images."
         case .limits:
-            return L("Keypad image or file-count limits were exceeded.")
+            return "Keypad image or file-count limits were exceeded."
         case .changed(let path):
-            return L("The keypad files changed. Check again before applying.") + "\n" + path
+            return "The keypad files changed. Check again before applying." + "\n" + path
         case .noBackup:
-            return L("No original keypad artwork backup is available.")
+            return "No saved keypad artwork backup is available."
         case .backup(let detail):
-            return L("Could not save or validate the original keypad artwork backup.") + "\n" + detail
+            return "Could not save or validate the saved keypad artwork backup." + "\n" + detail
         case .verify(let path):
-            return L("Could not verify the written keypad artwork.") + "\n" + path
+            return "Could not verify the written keypad artwork." + "\n" + path
         case .transaction(let path, let cause, let failures):
             let recovery = failures.isEmpty
-                ? L("The attempted files were restored to their previous bytes.")
-                : L("Rollback failed for these files. Use Restore original key artwork.") + "\n" + failures.joined(separator: "\n")
-            return L("Keypad operation failed.") + "\n" + path + "\n" + cause + "\n" + recovery
+                ? "Previous data was verified for all files attempted."
+                : "Rollback failed for these files. Use Restore original passcode theme." + "\n" + failures.joined(separator: "\n")
+            return "Keypad operation failed." + "\n" + path + "\n" + cause + "\n" + recovery
         }
     }
 }
@@ -89,7 +102,7 @@ final class KeypadThemeStore {
     static let cacheDirectories = [8, 9, 10].map {
         "/private/var/mobile/Library/Caches/TelephonyUI-\($0)"
     }
-    private static let maxFileBytes = 2 * 1_048_576
+    fileprivate static let maxFileBytes = 2 * 1_048_576
     private static let maxTotalBytes = 32 * 1_048_576
     private static let maxManifestBytes = 48 * 1_048_576
     private static let maxTargets = 240
@@ -179,7 +192,7 @@ final class KeypadThemeStore {
             changes.append(Change(path: record.path, before: before, after: record.bytes))
         }
         guard !changes.isEmpty else {
-            throw KeypadThemeError.unavailable(L("No backed-up native key files are currently present."))
+            throw KeypadThemeError.unavailable("No backed-up native key files are currently present.")
         }
         let report = try transact(changes, log: log)
         return Report(fileCount: report.fileCount, directories: report.directories, skippedPaths: skipped)
@@ -228,6 +241,8 @@ final class KeypadThemeStore {
                     + text.substring(with: match.range(at: 3)) + bold)
     }
 
+    fileprivate static func isKeyFilename(_ filename: String) -> Bool { name(filename) != nil }
+
     private static func allowed(_ path: String) -> Name? {
         let parent = (path as NSString).deletingLastPathComponent
         let filename = (path as NSString).lastPathComponent
@@ -243,7 +258,7 @@ final class KeypadThemeStore {
             do {
                 guard let node = try io.node(at: directory) else { continue }
                 guard node.kind == .directory else {
-                    issues.append(directory + ": " + L("Expected a cache directory. Filesystem details:")
+                    issues.append(directory + ": " + "Expected a cache directory. Filesystem details:"
                                   + "\n" + node.diagnosticDescription)
                     continue
                 }
@@ -261,14 +276,14 @@ final class KeypadThemeStore {
                         targets.append(Target(path: path, digit: name.digit, group: directory + "/" + name.group,
                                               bytes: bytes, width: image.width, height: image.height))
                     } catch {
-                        issues.append(path + ": " + error.localizedDescription)
+                        issues.append(path + ": " + PasscodeThemeErrorText.message(error))
                         // Hard limits stop discovery instead of continuing to
                         // decode an unbounded collection of matching images.
                         if let issue = error as? KeypadThemeError, case .limits = issue { throw error }
                     }
                 }
             } catch {
-                issues.append(directory + ": " + error.localizedDescription)
+                issues.append(directory + ": " + PasscodeThemeErrorText.message(error))
                 if let issue = error as? KeypadThemeError, case .limits = issue { break }
             }
         }
@@ -278,11 +293,11 @@ final class KeypadThemeStore {
             // Native caches may contain spaced, compact and blank-letter aliases
             // for one digit. Each existing filename maps to the same artwork.
             if Set(values.map(\.digit)) == Set(0...9) { complete += 1 }
-            else { issues.append(group + ": " + L("A complete, unambiguous 0–9 key set is required.")) }
+            else { issues.append(group + ": " + "A complete, unambiguous 0–9 key set is required.") }
         }
         // A rejected or unreadable path is not evidence that its cache is absent.
         if targets.isEmpty && issues.isEmpty {
-            issues.append(L("No native keypad PNGs were found. Open the iPhone passcode keypad once, then check again."))
+            issues.append("No native keypad PNGs were found. Open the iPhone passcode keypad once, then check again.")
         }
         return Scan(directories: directories, targets: targets.sorted { $0.path < $1.path },
                     setCount: complete, issues: issues)
@@ -292,17 +307,17 @@ final class KeypadThemeStore {
         guard Self.allowed(path) != nil else { throw KeypadThemeError.unavailable(path) }
         let parent = (path as NSString).deletingLastPathComponent
         guard let parentNode = try io.node(at: parent) else {
-            throw KeypadThemeError.unavailable(parent + ": " + L("The path does not exist."))
+            throw KeypadThemeError.unavailable(parent + ": " + "The path does not exist.")
         }
         guard parentNode.kind == .directory else {
-            throw KeypadThemeError.unavailable(L("Expected a cache directory. Filesystem details:")
+            throw KeypadThemeError.unavailable("Expected a cache directory. Filesystem details:"
                                                + "\n" + parentNode.diagnosticDescription)
         }
         guard let node = try io.node(at: path) else {
-            throw KeypadThemeError.unavailable(path + ": " + L("The path does not exist."))
+            throw KeypadThemeError.unavailable(path + ": " + "The path does not exist.")
         }
         guard node.kind == .regularFile, node.size >= 0, node.size <= Self.maxFileBytes else {
-            throw KeypadThemeError.unavailable(L("Expected a regular key image within the size limit. Filesystem details:")
+            throw KeypadThemeError.unavailable("Expected a regular key image within the size limit. Filesystem details:"
                                                + "\n" + node.diagnosticDescription)
         }
         let bytes = try io.read(path, limit: Self.maxFileBytes)
@@ -317,7 +332,7 @@ final class KeypadThemeStore {
             if let original = existing[target.path] {
                 let image = try Self.png(original.bytes, limit: Self.maxFileBytes)
                 guard image.width == target.width, image.height == target.height else {
-                    throw KeypadThemeError.backup(target.path + ": " + L("The native image dimensions no longer match the backup."))
+                    throw KeypadThemeError.backup(target.path + ": " + "The native image dimensions no longer match the backup.")
                 }
             } else {
                 let original = Original(path: target.path, bytes: target.bytes, sha256: Self.hash(target.bytes))
@@ -347,7 +362,7 @@ final class KeypadThemeStore {
                 throw KeypadThemeError.backup(backupURL.lastPathComponent)
             }
             _ = try loadBackup()
-        } catch { throw KeypadThemeError.backup(error.localizedDescription) }
+        } catch { throw KeypadThemeError.backup(PasscodeThemeErrorText.message(error)) }
     }
 
     private func loadBackup() throws -> Backup? {
@@ -357,7 +372,7 @@ final class KeypadThemeStore {
             let backup = try PropertyListDecoder().decode(Backup.self, from: bytes)
             try validate(backup)
             return backup
-        } catch { throw KeypadThemeError.backup(error.localizedDescription) }
+        } catch { throw KeypadThemeError.backup(PasscodeThemeErrorText.message(error)) }
     }
 
     private func validate(_ backup: Backup) throws {
@@ -409,9 +424,9 @@ final class KeypadThemeStore {
                         try io.writeExisting(change.path, data: change.before)
                     }
                     guard try currentBytes(change.path) == change.before else { throw KeypadThemeError.verify(change.path) }
-                } catch { failures.append(change.path + ": " + error.localizedDescription) }
+                } catch { failures.append(change.path + ": " + PasscodeThemeErrorText.message(error)) }
             }
-            throw KeypadThemeError.transaction(path: failingPath, cause: error.localizedDescription,
+            throw KeypadThemeError.transaction(path: failingPath, cause: PasscodeThemeErrorText.message(error),
                                               rollbackFailures: failures)
         }
         return Report(fileCount: changes.count,
@@ -472,14 +487,26 @@ final class KeypadThemeStore {
     }
 }
 
-/// POSIX metadata checks shared by the live adapter and real-filesystem tests.
+/// Only the keypad writer uses these syscall boundaries. Tests wrap real file
+/// descriptors to exercise failures without linking the access transport.
+struct KeypadThemeWriteCalls {
+    var open: (String, Int32) -> Int32 = { Darwin.open($0, $1) }
+    var truncate: (Int32, off_t) -> Int32 = { Darwin.ftruncate($0, $1) }
+    var write: (Int32, UnsafeRawPointer, Int) -> Int = { Darwin.write($0, $1, $2) }
+    var synchronize: (Int32) -> Int32 = { Darwin.fsync($0) }
+    var close: (Int32) -> Int32 = { Darwin.close($0) }
+}
+
+/// POSIX metadata and existing-PNG I/O shared by the live adapter and macOS tests.
 /// Foundation may shorten /private/var to /var without finding a symlink at the
 /// requested node. Never classify a node from a changed URL spelling.
 struct KeypadThemeFilesystem {
     private let libraryRoot: String
+    private let writeCalls: KeypadThemeWriteCalls
 
-    init(libraryRoot: String = "/private/var/mobile/Library") {
+    init(libraryRoot: String = "/private/var/mobile/Library", writeCalls: KeypadThemeWriteCalls = .init()) {
         self.libraryRoot = Self.canonicalSpelling(libraryRoot)
+        self.writeCalls = writeCalls
     }
 
     private static func canonicalSpelling(_ path: String) -> String {
@@ -515,7 +542,7 @@ struct KeypadThemeFilesystem {
         if code == ENOENT { return nil }
         throw NSError(domain: NSPOSIXErrorDomain, code: Int(code), userInfo: [
             NSFilePathErrorKey: path,
-            NSLocalizedDescriptionKey: L("Could not inspect the filesystem path:") + "\n"
+            NSLocalizedDescriptionKey: "Could not inspect the filesystem path:" + "\n"
                 + path + "\n" + String(cString: strerror(code)) + " (errno=\(code))"
         ])
     }
@@ -527,7 +554,7 @@ struct KeypadThemeFilesystem {
         let parent = (canonical as NSString).deletingLastPathComponent
         guard Self.isLiteralAbsolutePath(libraryRoot), Self.isLiteralAbsolutePath(canonical),
               allowed.contains(canonical) || allowed.contains(parent) else {
-            throw KeypadThemeError.unavailable(L("The path is outside the permitted keypad caches.") + "\n" + path)
+            throw KeypadThemeError.unavailable("The path is outside the permitted keypad caches." + "\n" + path)
         }
 
         // Inspect only the fixed Library anchor and descendants covered by the
@@ -541,12 +568,12 @@ struct KeypadThemeFilesystem {
             let kind = Self.kind(info)
             if kind == .symbolicLink {
                 return KeypadThemeNode(kind: .symbolicLink, size: Int(info.st_size),
-                    detail: L("A symbolic link was rejected in the keypad path:") + "\n" + Self.description(component, info))
+                    detail: "A symbolic link was rejected in the keypad path:" + "\n" + Self.description(component, info))
             }
             guard index == components.count - 1 || kind == .directory else {
                 throw NSError(domain: NSPOSIXErrorDomain, code: Int(ENOTDIR), userInfo: [
                     NSFilePathErrorKey: component,
-                    NSLocalizedDescriptionKey: L("An intermediate keypad path is not a directory:")
+                    NSLocalizedDescriptionKey: "An intermediate keypad path is not a directory:"
                         + "\n" + Self.description(component, info)
                 ])
             }
@@ -560,7 +587,7 @@ struct KeypadThemeFilesystem {
         // canonical allowlisted path. Equality does not replace component checks.
         if canonical != path {
             guard let alias = try Self.metadata(path, followingLink: true), Self.sameObject(final, alias) else {
-                throw KeypadThemeError.unavailable(L("The path alias identifies a different filesystem object.") + "\n" + path)
+                throw KeypadThemeError.unavailable("The path alias identifies a different filesystem object." + "\n" + path)
             }
         }
         for (component, original) in checked {
@@ -569,7 +596,85 @@ struct KeypadThemeFilesystem {
             }
         }
         return KeypadThemeNode(kind: Self.kind(final), size: Int(final.st_size),
-                               detail: Self.description(canonical, final))
+                               detail: Self.description(canonical, final), identity: .init(final))
+    }
+
+    private static func retryInterrupted(_ operation: () -> Int32) -> Int32 {
+        var result: Int32
+        repeat { result = operation() } while result < 0 && errno == EINTR
+        return result
+    }
+
+    private static func writeError(_ operation: String, path: String, code: Int32) -> NSError {
+        NSError(domain: NSPOSIXErrorDomain, code: Int(code), userInfo: [
+            NSFilePathErrorKey: path,
+            PasscodeThemeErrorText.operationKey: operation,
+            NSLocalizedDescriptionKey: "\(operation): \(String(cString: strerror(code))) (errno=\(code))\n\(path)"
+        ])
+    }
+
+    /// Uses only access already held by this process. Never requests a child
+    /// grant, creates a cache file, or replaces its inode with a temporary file.
+    func writeExistingPNG(at path: String, data: Data) throws {
+        guard KeypadThemeStore.isKeyFilename((path as NSString).lastPathComponent) else {
+            throw KeypadThemeError.unavailable("The path is outside the permitted keypad caches." + "\n" + path)
+        }
+        guard data.count <= KeypadThemeStore.maxFileBytes else { throw KeypadThemeError.limits }
+        guard let expected = try node(at: path) else {
+            throw KeypadThemeError.unavailable(path + ": " + "The path does not exist.")
+        }
+        guard expected.kind == .regularFile, expected.size >= 0, expected.size <= KeypadThemeStore.maxFileBytes,
+              let identity = expected.identity else {
+            throw KeypadThemeError.unavailable("Expected a regular key image within the size limit. Filesystem details:"
+                                               + "\n" + expected.diagnosticDescription)
+        }
+        let canonical = Self.canonicalSpelling(path)
+        // Nonblocking is inert for a regular file, but prevents a replaced FIFO
+        // from hanging before fstat can reject the unexpected object.
+        let descriptor = Self.retryInterrupted {
+            writeCalls.open(canonical, O_WRONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        }
+        guard descriptor >= 0 else { throw Self.writeError("open", path: canonical, code: errno) }
+        var needsClose = true
+        defer { if needsClose { _ = writeCalls.close(descriptor) } }
+
+        var opened = stat()
+        guard Self.retryInterrupted({ fstat(descriptor, &opened) }) == 0 else {
+            throw Self.writeError("fstat", path: canonical, code: errno)
+        }
+        guard Self.kind(opened) == .regularFile, KeypadThemeNode.Identity(opened) == identity,
+              opened.st_size == off_t(expected.size) else { throw KeypadThemeError.changed(canonical) }
+        // A descriptor pins the inspected inode. Recheck the path and its
+        // components before the first destructive operation as well.
+        guard let current = try node(at: canonical), current.kind == .regularFile,
+              current.identity == identity, current.size == expected.size else {
+            throw KeypadThemeError.changed(canonical)
+        }
+        guard Self.retryInterrupted({ writeCalls.truncate(descriptor, 0) }) == 0 else {
+            throw Self.writeError("ftruncate", path: canonical, code: errno)
+        }
+        try data.withUnsafeBytes { raw in
+            guard let base = raw.baseAddress else { return }
+            var offset = 0
+            while offset < raw.count {
+                let remaining = raw.count - offset
+                let written = writeCalls.write(descriptor, base.advanced(by: offset), remaining)
+                if written < 0 && errno == EINTR { continue }
+                guard written > 0, written <= remaining else {
+                    throw Self.writeError("write", path: canonical, code: written < 0 ? errno : EIO)
+                }
+                offset += written
+            }
+        }
+        guard Self.retryInterrupted({ writeCalls.synchronize(descriptor) }) == 0 else {
+            throw Self.writeError("fsync", path: canonical, code: errno)
+        }
+        // Do not retry close after EINTR: descriptor ownership may already have
+        // ended, and another thread could reuse the number. Preserve its error.
+        needsClose = false
+        guard writeCalls.close(descriptor) == 0 else {
+            throw Self.writeError("close", path: canonical, code: errno)
+        }
     }
 }
 
@@ -599,10 +704,10 @@ private struct KeypadThemeLiveIO: KeypadThemeIO {
 
     func read(_ path: String, limit: Int) throws -> Data {
         guard let node = try node(at: path) else {
-            throw KeypadThemeError.unavailable(path + ": " + L("The path does not exist."))
+            throw KeypadThemeError.unavailable(path + ": " + "The path does not exist.")
         }
         guard node.kind == .regularFile, node.size >= 0, node.size <= limit else {
-            throw KeypadThemeError.unavailable(L("Expected a regular key image within the size limit. Filesystem details:")
+            throw KeypadThemeError.unavailable("Expected a regular key image within the size limit. Filesystem details:"
                                                + "\n" + node.diagnosticDescription)
         }
         let handle = try FileHandle(forReadingFrom: URL(fileURLWithPath: path))
@@ -613,14 +718,7 @@ private struct KeypadThemeLiveIO: KeypadThemeIO {
     }
 
     func writeExisting(_ path: String, data: Data) throws {
-        guard let node = try node(at: path) else {
-            throw KeypadThemeError.unavailable(path + ": " + L("The path does not exist."))
-        }
-        guard node.kind == .regularFile else {
-            throw KeypadThemeError.unavailable(L("Expected a regular key image within the size limit. Filesystem details:")
-                                               + "\n" + node.diagnosticDescription)
-        }
-        try Hotd0g.write(path, data)
+        try filesystem.writeExistingPNG(at: path, data: data)
     }
 }
 #endif

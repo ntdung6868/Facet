@@ -25,9 +25,9 @@ struct ToolsView: View {
                 NavigationLink {
                     LockScreenTool()
                 } label: {
-                    ToolRow(icon: "lock.rectangle", tint: .purple,
-                            title: L("Lock Screen"),
-                            detail: L("Wallpaper editor & system keypad artwork"))
+                    ToolRow(icon: "circle.grid.3x3.fill", tint: .purple,
+                            title: "Passcode Theme",
+                            detail: "Customize system passcode key artwork")
                 }
                 NavigationLink {
                     IconThemeTool()

@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
-# The runner stages unchanged production files into Sources before generation.
+# The runner stages unchanged production files into Sources and copies the
+# production version/build from project.yml before generation.
 name: KeypadUIHarness
 options:
   developmentLanguage: en
@@ -10,7 +11,7 @@ settings:
   base:
     SWIFT_VERSION: "5.0"
     MARKETING_VERSION: "0.1.8"
-    CURRENT_PROJECT_VERSION: "3"
+    CURRENT_PROJECT_VERSION: "4"
     TARGETED_DEVICE_FAMILY: "1"
     CODE_SIGN_STYLE: Automatic
     DEVELOPMENT_TEAM: ""

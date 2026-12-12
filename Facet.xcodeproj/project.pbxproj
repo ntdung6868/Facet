@@ -47,7 +47,7 @@
 		E911F223AD7CA31905415B00 /* LockScreenDesign.swift in Sources */ = {isa = PBXBuildFile; fileRef = E911F123AD7CA31905415B00 /* LockScreenDesign.swift */; };
 		E911F223AD7CA31905415B08 /* KeypadThemeStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = E911F123AD7CA31905415B08 /* KeypadThemeStore.swift */; };
 		E911F223AD7CA31905415B09 /* KeypadThemeImportSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = E911F123AD7CA31905415B09 /* KeypadThemeImportSession.swift */; };
-		E911F223AD7CA31905415B01 /* LockScreenArtwork.swift in Sources */ = {isa = PBXBuildFile; fileRef = E911F123AD7CA31905415B01 /* LockScreenArtwork.swift */; };
+		E911F223AD7CA31905415B10 /* PasscodeThemeErrorText.swift in Sources */ = {isa = PBXBuildFile; fileRef = E911F123AD7CA31905415B10 /* PasscodeThemeErrorText.swift */; };
 		E911F223AD7CA31905415B02 /* LockScreenTool.swift in Sources */ = {isa = PBXBuildFile; fileRef = E911F123AD7CA31905415B02 /* LockScreenTool.swift */; };
 		BEBCD383812C4857938900F1 /* ZIPFoundation in Frameworks */ = {isa = PBXBuildFile; productRef = BEBCD383812C4857938900F2 /* ZIPFoundation */; };
 /* End PBXBuildFile section */
@@ -99,9 +99,8 @@
 		E911F123AD7CA31905415B00 /* LockScreenDesign.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LockScreenDesign.swift; sourceTree = "<group>"; };
 		E911F123AD7CA31905415B08 /* KeypadThemeStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeypadThemeStore.swift; sourceTree = "<group>"; };
 		E911F123AD7CA31905415B09 /* KeypadThemeImportSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeypadThemeImportSession.swift; sourceTree = "<group>"; };
-		E911F123AD7CA31905415B01 /* LockScreenArtwork.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LockScreenArtwork.swift; sourceTree = "<group>"; };
+		E911F123AD7CA31905415B10 /* PasscodeThemeErrorText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PasscodeThemeErrorText.swift; sourceTree = "<group>"; };
 		E911F123AD7CA31905415B02 /* LockScreenTool.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LockScreenTool.swift; sourceTree = "<group>"; };
-		E911F123AD7CA31905415B07 /* vi */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = vi; path = vi.lproj/Localizable.strings; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -134,6 +133,7 @@
 				E911F123AD7CA31905415B00 /* LockScreenDesign.swift */,
 				E911F123AD7CA31905415B08 /* KeypadThemeStore.swift */,
 				E911F123AD7CA31905415B09 /* KeypadThemeImportSession.swift */,
+				E911F123AD7CA31905415B10 /* PasscodeThemeErrorText.swift */,
 				066D2BAFFD09E14B51B6593B /* WalletCard.swift */,
 			);
 			path = Core;
@@ -189,7 +189,6 @@
 				C9D4428F6890FF02E2A89F88 /* RootView.swift */,
 				D624DD5F6D8E7691A16B7DEC /* SpringBoardTool.swift */,
 				73D28630E1D6DECD785C8F68 /* StatusBarTool.swift */,
-				E911F123AD7CA31905415B01 /* LockScreenArtwork.swift */,
 				E911F123AD7CA31905415B02 /* LockScreenTool.swift */,
 				E5CE4760FCE12B3150EE74BE /* TemporaryExport.swift */,
 				BCB932D92C6B23078511B896 /* ToolsView.swift */,
@@ -268,7 +267,6 @@
 			knownRegions = (
 				Base,
 				en,
-				vi,
 				"zh-Hans",
 				"zh-Hant",
 			);
@@ -336,7 +334,7 @@
 				E911F223AD7CA31905415B00 /* LockScreenDesign.swift in Sources */,
 				E911F223AD7CA31905415B08 /* KeypadThemeStore.swift in Sources */,
 				E911F223AD7CA31905415B09 /* KeypadThemeImportSession.swift in Sources */,
-				E911F223AD7CA31905415B01 /* LockScreenArtwork.swift in Sources */,
+				E911F223AD7CA31905415B10 /* PasscodeThemeErrorText.swift in Sources */,
 				E911F223AD7CA31905415B02 /* LockScreenTool.swift in Sources */,
 				162D4DD89C11AAA36D479027 /* TemporaryExport.swift in Sources */,
 				5152D9D83D20B3EE89491009 /* ToneStore.swift in Sources */,
@@ -355,7 +353,6 @@
 			children = (
 				EDA542404A4473E908506A27 /* en */,
 				74DEF956E01DAC6728F07149 /* zh-Hans */,
-				E911F123AD7CA31905415B07 /* vi */,
 				4A9377ACC45F03603D45CD46 /* zh-Hant */,
 			);
 			name = Localizable.strings;
@@ -439,7 +436,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 3;
+				CURRENT_PROJECT_VERSION = 4;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_BITCODE = NO;
@@ -508,7 +505,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 3;
+				CURRENT_PROJECT_VERSION = 4;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				DEVELOPMENT_TEAM = "";
 				ENABLE_BITCODE = NO;

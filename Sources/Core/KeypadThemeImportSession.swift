@@ -167,7 +167,7 @@ final class KeypadThemeImportSession: ObservableObject {
         guard id == attempt, phase == .choosing || isWorking else { return }
         let nsError = error as NSError
         log("failed phase=\(phase.rawValue) domain=\(nsError.domain) code=\(nsError.code)")
-        failureMessage = String(error.localizedDescription.prefix(512))
+        failureMessage = String(PasscodeThemeErrorText.message(error).prefix(1024))
         presentation = nil
         phase = .failed
     }
