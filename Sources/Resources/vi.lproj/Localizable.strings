@@ -1,0 +1,92 @@
+// Lock Screen
+"Lock Screen" = "Màn hình khóa";
+"Footnote, wallpapers & keypad preview" = "Chú thích, hình nền và xem thử bàn phím";
+"Lock Screen Footnote" = "Chú thích màn hình khóa";
+"Choose a ZIP or .passthm with one image per digit, 0–9." = "Chọn ZIP hoặc .passthm có đúng một ảnh cho mỗi số từ 0 đến 9.";
+"Choose a valid photo under 32 MB." = "Chọn ảnh hợp lệ dưới 32 MB.";
+"Could not render the wallpaper." = "Không thể tạo hình nền.";
+"Enter a short, printable footnote." = "Nhập chú thích ngắn có thể hiển thị.";
+"This saved theme cannot be opened." = "Không mở được chủ đề đã lưu.";
+"This theme is too large. Use up to 16 MB and 256 entries." = "Gói chủ đề quá lớn. Chọn gói tối đa 16 MB và 256 mục.";
+"Anyone can see this message while your phone is locked." = "Ai cũng có thể đọc dòng này khi điện thoại đang khóa.";
+"Appearance" = "Giao diện";
+"Bold text" = "Chữ đậm";
+"Choose a photo" = "Chọn ảnh";
+"Delete" = "Xóa";
+"Delete saved theme?" = "Xóa chủ đề đã lưu?";
+"Discard the current design?" = "Bỏ thiết kế hiện tại?";
+"Export a Lock Screen Message profile?" = "Xuất hồ sơ chú thích màn hình khóa?";
+"Export footnote profile" = "Xuất hồ sơ chú thích";
+"Export wallpaper" = "Xuất hình nền";
+"Import keypad theme" = "Nhập chủ đề bàn phím";
+"Keypad preview" = "Xem thử bàn phím";
+"OK" = "OK";
+"Only the message is included. Exporting does not install the profile." = "Hồ sơ chỉ chứa dòng chữ. Bước xuất không cài hồ sơ lên máy.";
+"Preview" = "Xem trước";
+"Preview only. Facet does not change the system keypad or accept passcodes." = "Chỉ để xem thử. Facet không đổi bàn phím hệ thống và không nhận mật mã.";
+"Remove imported keys" = "Bỏ bộ phím đã nhập";
+"Reset editor" = "Đặt lại thiết kế";
+"Save as new theme" = "Lưu thành chủ đề mới";
+"Save the image, then select it in Settings → Wallpaper. The message is part of the image." = "Lưu ảnh rồi chọn trong Cài đặt → Hình nền. Chú thích nằm trên ảnh.";
+"Saved themes and installed profiles are unchanged." = "Chủ đề đã lưu và hồ sơ đã cài được giữ nguyên.";
+"Saved themes include the message and images on this device. Swipe left to delete." = "Chủ đề lưu cả chữ và ảnh trên thiết bị này. Vuốt sang trái để xóa.";
+"Small keys" = "Phím nhỏ";
+"Supervised devices only" = "Chỉ cho thiết bị được giám sát";
+"Text position" = "Vị trí chú thích";
+"The clock is a preview. Check text placement in the iOS wallpaper editor." = "Đồng hồ chỉ để xem trước. Kiểm tra vị trí chữ khi đặt hình nền trong iOS.";
+"Theme library" = "Thư viện chủ đề";
+"Theme name" = "Tên chủ đề";
+"Import a ZIP or .passthm with a complete 0–9 keypad. TelephonyUI themes are supported." = "Nhập ZIP hoặc .passthm có đủ các phím từ 0 đến 9. Hỗ trợ chủ đề TelephonyUI.";
+"Wallpaper" = "Hình nền";
+"Your message" = "Nhập chú thích";
+"iOS allows one Lock Screen Message profile. Review it with your administrator. Remove the profile to undo it." = "iOS chỉ cho phép một hồ sơ chú thích màn hình khóa. Hãy hỏi quản trị viên trước khi cài. Gỡ hồ sơ để hoàn tác.";
+"Dusk" = "Hoàng hôn";
+"Ember" = "Nắng đỏ";
+"Lagoon" = "Đầm xanh";
+"Tools" = "Công cụ";
+"System" = "Hệ thống";
+"Backups" = "Sao lưu";
+"About" = "Giới thiệu";
+"Cancel" = "Hủy";
+"Continue" = "Tiếp tục";
+
+// System keypad artwork and Footnote availability
+"Wallpaper editor & system keypad artwork" = "Sửa hình nền và giao diện phím số hệ thống";
+"Keypad artwork" = "Hình phím số";
+"Wallpaper message" = "Chữ trên hình nền";
+"System footnote editing unavailable" = "Chưa hỗ trợ sửa chú thích hệ thống";
+"Direct system footnote editing is unavailable with the current access method. Wallpaper text is part of the exported image." = "Cơ chế truy cập hiện tại chưa cho phép sửa trực tiếp chú thích hệ thống. Chữ trên hình nền là một phần của ảnh xuất.";
+"This picture previews the imported artwork. Use the system keypad controls below to check and apply it." = "Ảnh này cho xem trước hình phím đã nhập. Dùng các nút bên dưới để kiểm tra và áp dụng vào bàn phím hệ thống.";
+"Check system keypad" = "Kiểm tra bàn phím hệ thống";
+"Found %d keypad images in %d folders." = "Tìm thấy %d ảnh phím trong %d thư mục.";
+"Apply imported key artwork" = "Áp dụng hình phím đã nhập";
+"Apply artwork to the system keypad?" = "Áp dụng hình phím vào bàn phím hệ thống?";
+"Facet will back up the existing key images, replace their artwork, and read the files back to verify the write." = "Facet sẽ sao lưu ảnh phím hiện có, thay hình phím rồi đọc lại tệp để xác minh dữ liệu đã ghi.";
+"Restore original key artwork" = "Khôi phục hình phím gốc";
+"Restore the original system key images?" = "Khôi phục ảnh phím hệ thống ban đầu?";
+"System keypad artwork" = "Hình phím số hệ thống";
+"Apply uses existing system image files and their sizes. A complete imported 0–9 theme and a successful check are required. Verify the result on your Lock Screen after applying." = "Tính năng áp dụng dùng các tệp ảnh hệ thống hiện có và giữ kích thước gốc. Bạn cần nhập chủ đề đủ phím 0–9 và kiểm tra thành công. Sau khi áp dụng, hãy kiểm tra giao diện trên màn hình khóa.";
+"Wrote and verified %d key images. Check the appearance on your Lock Screen." = "Đã ghi và xác minh %d ảnh phím. Hãy kiểm tra giao diện trên màn hình khóa.";
+"Restored and verified %d original key images." = "Đã khôi phục và xác minh %d ảnh phím gốc.";
+
+// System keypad operation errors
+"A complete, unambiguous 0–9 key set is required." = "Cần một bộ phím đủ từ 0 đến 9, mỗi số có đúng một ảnh trong cùng nhóm.";
+"Choose a complete set of ten valid PNG key images." = "Chọn đủ mười ảnh phím PNG hợp lệ.";
+"Could not save or validate the original keypad artwork backup." = "Không thể lưu hoặc xác minh bản sao lưu ảnh phím gốc.";
+"Could not verify the written keypad artwork." = "Không thể xác minh ảnh phím đã ghi.";
+"Keypad image or file-count limits were exceeded." = "Ảnh phím hoặc số lượng tệp vượt giới hạn cho phép.";
+"Keypad operation failed." = "Thao tác với bàn phím thất bại.";
+"Native keypad artwork is unavailable." = "Chưa truy cập được ảnh phím hệ thống.";
+"No native keypad PNGs were found. Open the iPhone passcode keypad once, then check again." = "Không tìm thấy ảnh phím PNG của hệ thống. Mở bàn phím nhập mật mã của iPhone một lần rồi kiểm tra lại.";
+"No original keypad artwork backup is available." = "Chưa có bản sao lưu ảnh phím gốc.";
+"Rollback failed for these files. Use Restore original key artwork." = "Không thể hoàn tác các tệp sau. Hãy chọn Khôi phục hình phím gốc.";
+"The attempted files were restored to their previous bytes." = "Đã khôi phục dữ liệu trước thao tác cho các tệp vừa thử ghi.";
+"The cache is not a regular directory." = "Vị trí bộ nhớ đệm không phải thư mục thông thường.";
+"The keypad files changed. Check again before applying." = "Tệp ảnh phím đã thay đổi. Hãy kiểm tra lại trước khi áp dụng.";
+"The native image dimensions no longer match the backup." = "Kích thước ảnh hệ thống không còn khớp với bản sao lưu.";
+
+"The first backup saves the artwork already on this device, including a theme applied by another app." = "Bản sao lưu đầu tiên giữ ảnh phím đang có trên máy, kể cả chủ đề đã áp dụng bằng ứng dụng khác.";
+
+"Skipped %d missing cache files. Their backups were kept." = "Bỏ qua %d tệp bộ nhớ đệm không còn tồn tại. Vẫn giữ bản sao lưu của các tệp này.";
+
+"No backed-up native key files are currently present." = "Hiện không còn tệp phím hệ thống nào thuộc bản sao lưu.";

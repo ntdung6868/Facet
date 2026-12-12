@@ -290,3 +290,86 @@
 "applicationState.db not found." = "未找到应用角标数据库。";
 "Badge updated. Refresh SpringBoard to apply (or force-restart if it doesn't update)." = "角标已修改，刷新 SpringBoard 生效（如未变化请强制重启）。";
 "All badges cleared. Refresh SpringBoard to apply (or force-restart if they don't clear)." = "已清除全部角标，刷新 SpringBoard 生效（如未变化请强制重启）。";
+
+// Lock Screen
+"Footnote, wallpapers & keypad preview" = "锁屏脚注、壁纸和键盘预览";
+"Lock Screen Footnote" = "锁屏脚注";
+"Choose a ZIP or .passthm with one image per digit, 0–9." = "请选择包含数字 0–9 且每个数字只有一张图片的 ZIP 或 .passthm。";
+"Choose a valid photo under 32 MB." = "请选择小于 32 MB 的有效照片。";
+"Could not render the wallpaper." = "无法生成壁纸。";
+"Enter a short, printable footnote." = "请输入简短且可显示的脚注。";
+"This saved theme cannot be opened." = "无法打开存储的主题。";
+"This theme is too large. Use up to 16 MB and 256 entries." = "主题过大。最多 16 MB 和 256 项。";
+"Anyone can see this message while your phone is locked." = "手机锁定时，任何人都可看到此信息。";
+"Appearance" = "外观";
+"Bold text" = "粗体文本";
+"Choose a photo" = "选择照片";
+"Delete saved theme?" = "删除已存储的主题？";
+"Discard the current design?" = "放弃当前设计？";
+"Export a Lock Screen Message profile?" = "导出锁屏信息描述文件？";
+"Export footnote profile" = "导出脚注描述文件";
+"Export wallpaper" = "导出壁纸";
+"Import keypad theme" = "导入键盘主题";
+"Keypad preview" = "键盘预览";
+"Only the message is included. Exporting does not install the profile." = "仅包含信息文本。导出不会安装描述文件。";
+"Preview only. Facet does not change the system keypad or accept passcodes." = "仅供预览。Facet 不会更改系统键盘或接收密码。";
+"Remove imported keys" = "移除导入的按键";
+"Reset editor" = "重置编辑器";
+"Save as new theme" = "另存为新主题";
+"Save the image, then select it in Settings → Wallpaper. The message is part of the image." = "存储图片，然后在“设置”→“墙纸”中选择。文字已嵌入图片。";
+"Saved themes and installed profiles are unchanged." = "保留已存储的主题和已安装的描述文件。";
+"Saved themes include the message and images on this device. Swipe left to delete." = "主题在本机存储文字和图片。向左轻扫可删除。";
+"Small keys" = "小按键";
+"Supervised devices only" = "仅限受监督设备";
+"Text position" = "文字位置";
+"The clock is a preview. Check text placement in the iOS wallpaper editor." = "时钟仅供预览。请在 iOS 墙纸编辑器中检查文字位置。";
+"Theme library" = "主题库";
+"Theme name" = "主题名称";
+"Import a ZIP or .passthm with a complete 0–9 keypad. TelephonyUI themes are supported." = "导入包含完整 0–9 按键的 ZIP 或 .passthm 文件。支持 TelephonyUI 主题。";
+"Wallpaper" = "壁纸";
+"Your message" = "输入信息";
+"iOS allows one Lock Screen Message profile. Review it with your administrator. Remove the profile to undo it." = "iOS 只允许一个锁屏信息描述文件。请与管理员确认。移除描述文件可撤销。";
+"Dusk" = "暮色";
+"Ember" = "余烬";
+"Lagoon" = "碧湖";
+
+// System keypad artwork and Footnote availability
+"Wallpaper editor & system keypad artwork" = "壁纸编辑与系统按键图案";
+"Keypad artwork" = "按键图案";
+"Wallpaper message" = "壁纸文字";
+"System footnote editing unavailable" = "暂不支持编辑系统锁屏脚注";
+"Direct system footnote editing is unavailable with the current access method. Wallpaper text is part of the exported image." = "当前访问方式无法直接编辑系统锁屏脚注。壁纸文字属于导出图片的一部分。";
+"This picture previews the imported artwork. Use the system keypad controls below to check and apply it." = "此图用于预览导入的按键图案。请使用下方的系统键盘选项检查并应用。";
+"Check system keypad" = "检查系统键盘";
+"Found %d keypad images in %d folders." = "找到 %d 张按键图片，分布在 %d 个文件夹中。";
+"Apply imported key artwork" = "应用导入的按键图案";
+"Apply artwork to the system keypad?" = "将图案应用到系统键盘？";
+"Facet will back up the existing key images, replace their artwork, and read the files back to verify the write." = "Facet 会备份现有按键图片、替换图案，再重新读取文件以验证写入结果。";
+"Restore original key artwork" = "还原原始按键图案";
+"Restore the original system key images?" = "还原系统的原始按键图片？";
+"System keypad artwork" = "系统按键图案";
+"Apply uses existing system image files and their sizes. A complete imported 0–9 theme and a successful check are required. Verify the result on your Lock Screen after applying." = "应用时使用现有系统图片文件及其原始尺寸。需要导入完整的 0–9 按键主题并通过检查。应用后请在锁定屏幕上确认实际效果。";
+"Wrote and verified %d key images. Check the appearance on your Lock Screen." = "已写入并验证 %d 张按键图片。请在锁定屏幕上检查实际效果。";
+"Restored and verified %d original key images." = "已还原并验证 %d 张原始按键图片。";
+
+// System keypad operation errors
+"A complete, unambiguous 0–9 key set is required." = "需要完整且无歧义的 0–9 按键集。";
+"Choose a complete set of ten valid PNG key images." = "请选择包含十张有效 PNG 按键图片的完整集合。";
+"Could not save or validate the original keypad artwork backup." = "无法保存或验证原始按键图案备份。";
+"Could not verify the written keypad artwork." = "无法验证已写入的按键图案。";
+"Keypad image or file-count limits were exceeded." = "按键图片或文件数量超出限制。";
+"Keypad operation failed." = "键盘操作失败。";
+"Native keypad artwork is unavailable." = "无法访问系统按键图案。";
+"No native keypad PNGs were found. Open the iPhone passcode keypad once, then check again." = "未找到系统按键 PNG。请先打开一次 iPhone 密码键盘，再重新检查。";
+"No original keypad artwork backup is available." = "没有可用的原始按键图案备份。";
+"Rollback failed for these files. Use Restore original key artwork." = "以下文件回滚失败。请使用「还原原始按键图案」。";
+"The attempted files were restored to their previous bytes." = "已尝试写入的文件均已恢复为操作前的数据。";
+"The cache is not a regular directory." = "缓存位置不是普通目录。";
+"The keypad files changed. Check again before applying." = "按键文件已发生变化。应用前请重新检查。";
+"The native image dimensions no longer match the backup." = "系统图片尺寸与备份已不匹配。";
+
+"The first backup saves the artwork already on this device, including a theme applied by another app." = "首次备份会保存设备现有的按键图片，包括其他应用已应用的主题。";
+
+"Skipped %d missing cache files. Their backups were kept." = "已跳过 %d 个不存在的缓存文件。其备份仍被保留。";
+
+"No backed-up native key files are currently present." = "当前不存在已备份的系统按键文件。";
