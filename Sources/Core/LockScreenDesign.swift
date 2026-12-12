@@ -110,6 +110,12 @@ enum ThemeImages {
     static func importDigits(from url: URL) throws -> [Data] {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        return try digits(in: readArchive(from: url))
+    }
+
+    // The caller holds the provider's security scope while staging these bytes.
+    // Decoding can then continue independently of the document picker and URL.
+    static func readArchive(from url: URL) throws -> Data {
         guard ["passthm", "zip"].contains(url.pathExtension.lowercased()) else { throw DesignError.theme }
         var coordinationError: NSError?
         var result: Result<Data, Error>?
@@ -123,7 +129,7 @@ enum ThemeImages {
         }
         if let coordinationError { throw coordinationError }
         guard let result else { throw DesignError.theme }
-        return try digits(in: result.get())
+        return try result.get()
     }
 
     // Never extract archive paths. Only decode a complete, unambiguous digit set.

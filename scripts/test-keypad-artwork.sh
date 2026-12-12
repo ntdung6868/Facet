@@ -1,6 +1,6 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-3.0-only
-# Synthetic transaction checks; no iOS device or system cache is accessed.
+# Real macOS metadata fixtures and synthetic transactions; no iOS cache is accessed.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 if [[ "$(uname -s)" != Darwin ]]; then

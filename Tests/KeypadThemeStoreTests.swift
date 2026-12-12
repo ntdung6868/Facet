@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Uses synthetic images and an in-memory system filesystem. Never touches iOS caches.
+// Uses synthetic images, an in-memory system filesystem and isolated macOS
+// metadata fixtures. Never touches iOS caches.
 import Foundation
 import ImageIO
 import UniformTypeIdentifiers
+import Darwin
 
 @main enum KeypadThemeStoreTests {
     private static let directory = KeypadThemeStore.cacheDirectories[0]
@@ -13,6 +15,7 @@ import UniformTypeIdentifiers
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
         let artwork = try (0...9).map { try png(size: 150, red: CGFloat($0 + 1) / 12, green: 0.7) }
+        try filesystemMetadata(artwork: artwork[0])
         try applyAndRestore(in: root.appendingPathComponent("success"), artwork: artwork)
         try blockedTargets(in: root.appendingPathComponent("blocked"), artwork: artwork)
         try partialWriteRecovery(in: root.appendingPathComponent("partial"), artwork: artwork)
@@ -23,7 +26,7 @@ import UniformTypeIdentifiers
         try noChangeFailure(in: root.appendingPathComponent("nochange"), artwork: artwork)
         try missingRestoreTargets(in: root.appendingPathComponent("evicted"), artwork: artwork)
         try orientation(in: root.appendingPathComponent("orientation"), artwork: artwork)
-        print("Keypad artwork transaction checks passed")
+        print("Keypad filesystem metadata and artwork transaction checks passed")
     }
 
     private static func path(_ digit: Int, locale: String = "en", text: String? = nil) -> String {
@@ -59,6 +62,98 @@ import UniformTypeIdentifiers
     private static func failure(_ operation: () throws -> Void) -> Error {
         do { try operation() } catch { return error }
         preconditionFailure("Expected failure")
+    }
+
+    private static func filesystemMetadata(artwork: Data) throws {
+        let manager = FileManager.default
+        // macOS exposes this one temporary fixture via both /private/var and
+        // /var. The live adapter uses exactly this metadata implementation.
+        let fixture = "/private/var/tmp/FacetKeypadMetadata-\(UUID().uuidString)"
+        let library = fixture + "/Library"
+        let cache = library + "/Caches/TelephonyUI-10"
+        try manager.createDirectory(atPath: cache, withIntermediateDirectories: true)
+        defer { try? manager.removeItem(atPath: fixture) }
+        let filesystem = KeypadThemeFilesystem(libraryRoot: library)
+        let key = cache + "/en-0---white.png"
+        try artwork.write(to: URL(fileURLWithPath: key))
+
+        let directoryNode = try filesystem.node(at: cache)
+        let aliasDirectoryNode = try filesystem.node(at: String(cache.dropFirst("/private".count)))
+        let fileNode = try filesystem.node(at: key)
+        let aliasFileNode = try filesystem.node(at: String(key.dropFirst("/private".count)))
+        precondition(directoryNode?.kind == .directory && aliasDirectoryNode?.kind == .directory)
+        precondition(fileNode?.kind == .regularFile && aliasFileNode?.kind == .regularFile)
+        precondition(fileNode?.size == artwork.count && aliasFileNode?.size == artwork.count)
+        precondition(directoryNode?.diagnosticDescription.contains("type=directory") == true)
+        precondition(fileNode?.diagnosticDescription.contains("type=regularFile") == true)
+        let foundationSpelling = URL(fileURLWithPath: cache).resolvingSymlinksInPath().path
+        print("Real directory accepted independently of Foundation spelling: \(foundationSpelling)")
+
+        let missingKey = try filesystem.node(at: cache + "/en-9---white.png")
+        let missingCache = try filesystem.node(at: library + "/Caches/TelephonyUI-8")
+        precondition(missingKey == nil && missingCache == nil)
+        for rejected in [library + "/Caches/TelephonyUI-11", cache + "-extra", cache + "/../TelephonyUI-9",
+                         cache + "/./en-0---white.png", cache + "//en-0---white.png", key + "\0ignored"] {
+            let error = failure { _ = try filesystem.node(at: rejected) }
+            guard let issue = error as? KeypadThemeError, case .unavailable = issue else {
+                preconditionFailure("A path outside the literal cache allowlist was accepted")
+            }
+        }
+
+        let leafLink = cache + "/en-1---white.png"
+        try manager.createSymbolicLink(atPath: leafLink, withDestinationPath: key)
+        let leafNode = try filesystem.node(at: leafLink)
+        precondition(leafNode?.kind == .symbolicLink)
+        precondition(leafNode?.diagnosticDescription.contains(leafLink) == true)
+        let cacheLink = library + "/Caches/TelephonyUI-9"
+        try manager.createSymbolicLink(atPath: cacheLink, withDestinationPath: cache)
+        let cacheLinkNode = try filesystem.node(at: cacheLink)
+        let throughCacheLink = try filesystem.node(at: cacheLink + "/en-0---white.png")
+        precondition(cacheLinkNode?.kind == .symbolicLink && throughCacheLink?.kind == .symbolicLink)
+
+        let linkedLibrary = fixture + "/ParentLink/Library"
+        try manager.createDirectory(atPath: linkedLibrary, withIntermediateDirectories: true)
+        let cachesLink = linkedLibrary + "/Caches"
+        try manager.createSymbolicLink(atPath: cachesLink, withDestinationPath: library + "/Caches")
+        let parentLinkNode = try KeypadThemeFilesystem(libraryRoot: linkedLibrary)
+            .node(at: cachesLink + "/TelephonyUI-10/en-0---white.png")
+        precondition(parentLinkNode?.kind == .symbolicLink)
+        precondition(parentLinkNode?.diagnosticDescription.contains(cachesLink) == true)
+
+        let anchorLink = fixture + "/LinkedLibrary"
+        try manager.createSymbolicLink(atPath: anchorLink, withDestinationPath: library)
+        let anchorLinkNode = try KeypadThemeFilesystem(libraryRoot: anchorLink)
+            .node(at: anchorLink + "/Caches/TelephonyUI-10")
+        precondition(anchorLinkNode?.kind == .symbolicLink)
+        precondition(anchorLinkNode?.diagnosticDescription.contains(anchorLink) == true)
+
+        let wrongLibrary = fixture + "/WrongType/Library"
+        try manager.createDirectory(atPath: wrongLibrary, withIntermediateDirectories: true)
+        try Data([1]).write(to: URL(fileURLWithPath: wrongLibrary + "/Caches"))
+        let wrongType = failure {
+            _ = try KeypadThemeFilesystem(libraryRoot: wrongLibrary)
+                .node(at: wrongLibrary + "/Caches/TelephonyUI-10")
+        } as NSError
+        precondition(wrongType.domain == NSPOSIXErrorDomain && wrongType.code == Int(ENOTDIR))
+        precondition(wrongType.localizedDescription.contains("type=regularFile"))
+        precondition(wrongType.localizedDescription.contains(wrongLibrary + "/Caches"))
+
+        let deniedLibrary = fixture + "/Denied/Library"
+        try manager.createDirectory(atPath: deniedLibrary + "/Caches/TelephonyUI-10", withIntermediateDirectories: true)
+        precondition(chmod(deniedLibrary, 0) == 0)
+        defer { _ = chmod(deniedLibrary, mode_t(0o700)) }
+        if geteuid() != 0 {
+            let denied = failure {
+                _ = try KeypadThemeFilesystem(libraryRoot: deniedLibrary)
+                    .node(at: deniedLibrary + "/Caches/TelephonyUI-10")
+            } as NSError
+            precondition(denied.domain == NSPOSIXErrorDomain && [Int(EACCES), Int(EPERM)].contains(denied.code))
+            precondition(denied.localizedDescription.contains(deniedLibrary))
+            precondition(denied.localizedDescription.contains("errno="))
+        } else {
+            print("Denied-traversal fixture skipped because the test process runs as root")
+        }
+        print("Real alias, literal allowlist, leaf/parent symlink, ENOENT, ENOTDIR and permission metadata checks passed")
     }
 
     private static func applyAndRestore(in backup: URL, artwork: [Data]) throws {
@@ -107,6 +202,13 @@ import UniformTypeIdentifiers
         var snapshot = try store.inspect()
         precondition(!snapshot.canApply)
         _ = failure { _ = try store.apply(digits: artwork) }
+        io.symlinks.insert(directory)
+        snapshot = try store.inspect()
+        precondition(!snapshot.canApply && snapshot.directories.isEmpty)
+        precondition(snapshot.issues.contains { $0.contains("symbolicLink") })
+        precondition(!snapshot.issues.contains { $0.contains("No native keypad PNGs were found.") },
+                     "A rejected cache must not be described as absent")
+        io.symlinks.removeAll()
         try populate(io)
         io.files.removeValue(forKey: path(9))
         snapshot = try store.inspect()

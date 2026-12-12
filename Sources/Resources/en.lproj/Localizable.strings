@@ -373,3 +373,46 @@
 "Skipped %d missing cache files. Their backups were kept." = "Skipped %d missing cache files. Their backups were kept.";
 
 "No backed-up native key files are currently present." = "No backed-up native key files are currently present.";
+
+// Keypad filesystem diagnostics
+"Expected a cache directory. Filesystem details:" = "Expected a cache directory. Filesystem details:";
+"The path does not exist." = "The path does not exist.";
+"Expected a regular key image within the size limit. Filesystem details:" = "Expected a regular key image within the size limit. Filesystem details:";
+"Could not inspect the filesystem path:" = "Could not inspect the filesystem path:";
+"The path is outside the permitted keypad caches." = "The path is outside the permitted keypad caches.";
+"A symbolic link was rejected in the keypad path:" = "A symbolic link was rejected in the keypad path:";
+"An intermediate keypad path is not a directory:" = "An intermediate keypad path is not a directory:";
+"The path alias identifies a different filesystem object." = "The path alias identifies a different filesystem object.";
+
+// Theme import lifecycle
+"Choose a .passthm or ZIP file in Files." = "Choose a .passthm or ZIP file in Files.";
+"Reading selected theme…" = "Reading selected theme…";
+"Checking 0–9 key images…" = "Checking 0–9 key images…";
+"Imported 10 keys from %@." = "Imported 10 keys from %@.";
+"Theme import cancelled." = "Theme import cancelled.";
+"Theme import failed" = "Theme import failed";
+"Choose artwork" = "Choose artwork";
+"Check this device" = "Check this device";
+"Apply artwork" = "Apply artwork";
+"Current artwork" = "Current artwork";
+"No theme selected" = "No theme selected";
+"Imported keypad theme" = "Imported keypad theme";
+"%d of 10 key images" = "%d of 10 key images";
+"Key images" = "Key images";
+"Importing updates this preview. Apply below to change the system keypad." = "Importing updates this preview. Apply below to change the system keypad.";
+"Check this device before applying artwork." = "Check this device before applying artwork.";
+"The system keypad needs attention. Open Diagnostics for details." = "The system keypad needs attention. Open Diagnostics for details.";
+"Import a complete 0–9 theme to enable Apply." = "Import a complete 0–9 theme to enable Apply.";
+"Check the system keypad to enable Apply." = "Check the system keypad to enable Apply.";
+"Resolve the check results before applying. See Diagnostics." = "Resolve the check results before applying. See Diagnostics.";
+"Ready to back up and replace the existing key artwork." = "Ready to back up and replace the existing key artwork.";
+"Restore saved key artwork" = "Restore saved key artwork";
+"Last result" = "Last result";
+"Preview appearance only" = "Preview appearance only";
+"These options change the preview only. Applied artwork keeps the system key sizes and background." = "These options change the preview only. Applied artwork keeps the system key sizes and background.";
+"Save current design" = "Save current design";
+"No saved themes yet" = "No saved themes yet";
+"Save the current design to reuse it later." = "Save the current design to reuse it later.";
+"Selected" = "Selected";
+"Restore the saved system key images?" = "Restore the saved system key images?";
+"Restored and verified %d saved key images." = "Restored and verified %d saved key images.";

@@ -90,3 +90,47 @@
 "Skipped %d missing cache files. Their backups were kept." = "Bỏ qua %d tệp bộ nhớ đệm không còn tồn tại. Vẫn giữ bản sao lưu của các tệp này.";
 
 "No backed-up native key files are currently present." = "Hiện không còn tệp phím hệ thống nào thuộc bản sao lưu.";
+
+// Keypad filesystem diagnostics
+"Expected a cache directory. Filesystem details:" = "Không nhận diện được thư mục bộ nhớ đệm. Chi tiết hệ thống tệp:";
+"The path does not exist." = "Đường dẫn không tồn tại.";
+"Expected a regular key image within the size limit. Filesystem details:" = "Tệp ảnh phím không đúng loại hoặc vượt giới hạn kích thước. Chi tiết hệ thống tệp:";
+"Could not inspect the filesystem path:" = "Không thể kiểm tra đường dẫn:";
+"The path is outside the permitted keypad caches." = "Đường dẫn nằm ngoài các thư mục bộ nhớ đệm bàn phím được hỗ trợ.";
+"A symbolic link was rejected in the keypad path:" = "Đường dẫn bàn phím chứa liên kết tượng trưng không được hỗ trợ:";
+"An intermediate keypad path is not a directory:" = "Một thành phần trung gian của đường dẫn bàn phím không phải thư mục:";
+"The path alias identifies a different filesystem object." = "Hai cách viết đường dẫn không trỏ đến cùng một đối tượng trên hệ thống tệp.";
+
+// Theme import lifecycle
+"Choose a .passthm or ZIP file in Files." = "Chọn tệp .passthm hoặc ZIP trong ứng dụng Tệp.";
+"Reading selected theme…" = "Đang đọc chủ đề đã chọn…";
+"Checking 0–9 key images…" = "Đang kiểm tra ảnh phím 0–9…";
+"Imported 10 keys from %@." = "Đã nhập đủ 10 phím từ %@.";
+"Theme import cancelled." = "Đã hủy nhập chủ đề.";
+"Theme import failed" = "Nhập chủ đề không thành công";
+"Choose artwork" = "Chọn giao diện phím";
+"Check this device" = "Kiểm tra thiết bị";
+"Apply artwork" = "Áp dụng giao diện";
+"Current artwork" = "Giao diện đang chọn";
+"No theme selected" = "Chưa chọn chủ đề";
+"Imported keypad theme" = "Chủ đề bàn phím đã nhập";
+"%d of 10 key images" = "%d/10 ảnh phím";
+"Key images" = "Ảnh phím";
+"Importing updates this preview. Apply below to change the system keypad." = "Nhập chủ đề sẽ cập nhật bản xem trước. Bấm Áp dụng bên dưới để thay đổi bàn phím hệ thống.";
+"Check this device before applying artwork." = "Kiểm tra thiết bị trước khi áp dụng giao diện.";
+"The system keypad needs attention. Open Diagnostics for details." = "Bàn phím hệ thống cần được kiểm tra thêm. Mở Chẩn đoán để xem chi tiết.";
+"Import a complete 0–9 theme to enable Apply." = "Nhập chủ đề đủ các phím 0–9 để bật nút Áp dụng.";
+"Check the system keypad to enable Apply." = "Kiểm tra bàn phím hệ thống để bật nút Áp dụng.";
+"Resolve the check results before applying. See Diagnostics." = "Xử lý các vấn đề được phát hiện trước khi áp dụng. Xem mục Chẩn đoán.";
+"Ready to back up and replace the existing key artwork." = "Sẵn sàng sao lưu và thay thế giao diện phím hiện có.";
+"Restore saved key artwork" = "Khôi phục bản sao lưu";
+"Last result" = "Kết quả gần nhất";
+"Preview appearance only" = "Chỉ chỉnh giao diện xem trước";
+"These options change the preview only. Applied artwork keeps the system key sizes and background." = "Các tùy chọn này chỉ thay đổi bản xem trước. Khi áp dụng, kích thước phím và nền hệ thống được giữ nguyên.";
+"Save current design" = "Lưu thiết kế hiện tại";
+"No saved themes yet" = "Chưa có chủ đề đã lưu";
+"Save the current design to reuse it later." = "Lưu thiết kế hiện tại để dùng lại sau.";
+"Selected" = "Đang chọn";
+"Restore the saved system key images?" = "Khôi phục ảnh phím hệ thống từ bản sao lưu?";
+"Restored and verified %d saved key images." = "Đã khôi phục và xác minh %d ảnh phím từ bản sao lưu.";
+"Diagnostics" = "Chẩn đoán";

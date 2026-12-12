@@ -5,12 +5,13 @@ import SwiftUI
 import ZIPFoundation
 
 @main enum LockScreenTests {
-    @MainActor static func main() throws {
+    @MainActor static func main() async throws {
         try profiles()
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
         try previews(in: dir)
+        try await KeypadImportStateTests.run(archiveURL: dir.appendingPathComponent("TelephonyUI.PASSTHM"))
         print("Lock Screen checks passed")
     }
 

@@ -6,8 +6,8 @@ cd "$(dirname "$0")/.."
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/Sources/LockScreenChecks"
-cp Sources/Core/LockScreenDesign.swift Sources/App/{Brand,LockScreenArtwork}.swift \
-   Tests/LockScreenTests.swift "$work/Sources/LockScreenChecks/"
+cp Sources/Core/{LockScreenDesign,KeypadThemeImportSession}.swift Sources/App/{Brand,LockScreenArtwork}.swift \
+   Tests/{LockScreenTests,KeypadImportStateTests}.swift "$work/Sources/LockScreenChecks/"
 cp Facet.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved "$work/"
 cat > "$work/Package.swift" <<'SWIFT'
 // swift-tools-version:5.9

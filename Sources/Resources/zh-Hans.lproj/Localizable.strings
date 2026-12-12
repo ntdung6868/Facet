@@ -373,3 +373,46 @@
 "Skipped %d missing cache files. Their backups were kept." = "已跳过 %d 个不存在的缓存文件。其备份仍被保留。";
 
 "No backed-up native key files are currently present." = "当前不存在已备份的系统按键文件。";
+
+// Keypad filesystem diagnostics
+"Expected a cache directory. Filesystem details:" = "未能识别缓存目录。文件系统详情：";
+"The path does not exist." = "路径不存在。";
+"Expected a regular key image within the size limit. Filesystem details:" = "按键图像文件类型不符或超出大小限制。文件系统详情：";
+"Could not inspect the filesystem path:" = "无法检查文件系统路径：";
+"The path is outside the permitted keypad caches." = "路径不在受支持的键盘缓存目录内。";
+"A symbolic link was rejected in the keypad path:" = "键盘路径中包含不受支持的符号链接：";
+"An intermediate keypad path is not a directory:" = "键盘路径的中间部分不是目录：";
+"The path alias identifies a different filesystem object." = "路径别名指向了不同的文件系统对象。";
+
+// Theme import lifecycle
+"Choose a .passthm or ZIP file in Files." = "请在“文件”中选择 .passthm 或 ZIP 文件。";
+"Reading selected theme…" = "正在读取所选主题…";
+"Checking 0–9 key images…" = "正在检查 0–9 按键图像…";
+"Imported 10 keys from %@." = "已从 %@ 导入完整的 10 个按键。";
+"Theme import cancelled." = "已取消导入主题。";
+"Theme import failed" = "主题导入失败";
+"Choose artwork" = "选择按键图案";
+"Check this device" = "检查此设备";
+"Apply artwork" = "应用按键图案";
+"Current artwork" = "当前图案";
+"No theme selected" = "尚未选择主题";
+"Imported keypad theme" = "已导入的键盘主题";
+"%d of 10 key images" = "%d/10 张按键图片";
+"Key images" = "按键图片";
+"Importing updates this preview. Apply below to change the system keypad." = "导入会更新此预览。使用下方的应用操作来修改系统键盘。";
+"Check this device before applying artwork." = "应用图案前，请先检查此设备。";
+"The system keypad needs attention. Open Diagnostics for details." = "系统键盘检查发现问题。请打开诊断查看详情。";
+"Import a complete 0–9 theme to enable Apply." = "导入完整的 0–9 主题后，才能应用。";
+"Check the system keypad to enable Apply." = "检查系统键盘后，才能应用。";
+"Resolve the check results before applying. See Diagnostics." = "请先处理检查发现的问题，再应用图案。详见诊断。";
+"Ready to back up and replace the existing key artwork." = "已准备好备份并替换现有按键图案。";
+"Restore saved key artwork" = "还原已备份按键图案";
+"Last result" = "最近结果";
+"Preview appearance only" = "仅调整预览外观";
+"These options change the preview only. Applied artwork keeps the system key sizes and background." = "这些选项只影响预览。应用图案时保留系统按键尺寸和背景。";
+"Save current design" = "保存当前设计";
+"No saved themes yet" = "尚未保存主题";
+"Save the current design to reuse it later." = "保存当前设计，以便以后使用。";
+"Selected" = "已选择";
+"Restore the saved system key images?" = "还原已备份的系统按键图片？";
+"Restored and verified %d saved key images." = "已还原并验证 %d 张备份按键图片。";

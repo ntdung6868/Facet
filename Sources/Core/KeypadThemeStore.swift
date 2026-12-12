@@ -11,6 +11,15 @@ struct KeypadThemeNode {
     enum Kind: Equatable { case directory, regularFile, symbolicLink, other }
     let kind: Kind
     let size: Int
+    let detail: String?
+
+    init(kind: Kind, size: Int, detail: String? = nil) {
+        self.kind = kind
+        self.size = size
+        self.detail = detail
+    }
+
+    var diagnosticDescription: String { detail ?? String(describing: kind) }
 }
 
 /// The store validates every path independently of this adapter. Tests use an
@@ -234,7 +243,8 @@ final class KeypadThemeStore {
             do {
                 guard let node = try io.node(at: directory) else { continue }
                 guard node.kind == .directory else {
-                    issues.append(directory + ": " + L("The cache is not a regular directory."))
+                    issues.append(directory + ": " + L("Expected a cache directory. Filesystem details:")
+                                  + "\n" + node.diagnosticDescription)
                     continue
                 }
                 directories.append(directory)
@@ -270,7 +280,8 @@ final class KeypadThemeStore {
             if Set(values.map(\.digit)) == Set(0...9) { complete += 1 }
             else { issues.append(group + ": " + L("A complete, unambiguous 0–9 key set is required.")) }
         }
-        if targets.isEmpty {
+        // A rejected or unreadable path is not evidence that its cache is absent.
+        if targets.isEmpty && issues.isEmpty {
             issues.append(L("No native keypad PNGs were found. Open the iPhone passcode keypad once, then check again."))
         }
         return Scan(directories: directories, targets: targets.sorted { $0.path < $1.path },
@@ -280,10 +291,19 @@ final class KeypadThemeStore {
     private func currentBytes(_ path: String) throws -> Data {
         guard Self.allowed(path) != nil else { throw KeypadThemeError.unavailable(path) }
         let parent = (path as NSString).deletingLastPathComponent
-        guard try io.node(at: parent)?.kind == .directory,
-              let node = try io.node(at: path), node.kind == .regularFile,
-              node.size >= 0, node.size <= Self.maxFileBytes else {
-            throw KeypadThemeError.unavailable(path)
+        guard let parentNode = try io.node(at: parent) else {
+            throw KeypadThemeError.unavailable(parent + ": " + L("The path does not exist."))
+        }
+        guard parentNode.kind == .directory else {
+            throw KeypadThemeError.unavailable(L("Expected a cache directory. Filesystem details:")
+                                               + "\n" + parentNode.diagnosticDescription)
+        }
+        guard let node = try io.node(at: path) else {
+            throw KeypadThemeError.unavailable(path + ": " + L("The path does not exist."))
+        }
+        guard node.kind == .regularFile, node.size >= 0, node.size <= Self.maxFileBytes else {
+            throw KeypadThemeError.unavailable(L("Expected a regular key image within the size limit. Filesystem details:")
+                                               + "\n" + node.diagnosticDescription)
         }
         let bytes = try io.read(path, limit: Self.maxFileBytes)
         guard bytes.count <= Self.maxFileBytes else { throw KeypadThemeError.limits }
@@ -452,25 +472,114 @@ final class KeypadThemeStore {
     }
 }
 
-#if os(iOS)
-private struct KeypadThemeLiveIO: KeypadThemeIO {
-    func prepareAccess() throws { try Hotd0g.grant("/private/var/mobile/Library") }
+/// POSIX metadata checks shared by the live adapter and real-filesystem tests.
+/// Foundation may shorten /private/var to /var without finding a symlink at the
+/// requested node. Never classify a node from a changed URL spelling.
+struct KeypadThemeFilesystem {
+    private let libraryRoot: String
+
+    init(libraryRoot: String = "/private/var/mobile/Library") {
+        self.libraryRoot = Self.canonicalSpelling(libraryRoot)
+    }
+
+    private static func canonicalSpelling(_ path: String) -> String {
+        path.hasPrefix("/var/") ? "/private" + path : path
+    }
+
+    private static func isLiteralAbsolutePath(_ path: String) -> Bool {
+        let parts = path.split(separator: "/", omittingEmptySubsequences: false)
+        return path.hasPrefix("/") && !path.utf8.contains(0)
+            && parts.dropFirst().allSatisfy { !$0.isEmpty && $0 != "." && $0 != ".." }
+    }
+
+    private static func kind(_ info: stat) -> KeypadThemeNode.Kind {
+        let type = info.st_mode & mode_t(S_IFMT)
+        return type == mode_t(S_IFDIR) ? .directory : type == mode_t(S_IFREG) ? .regularFile
+            : type == mode_t(S_IFLNK) ? .symbolicLink : .other
+    }
+
+    private static func sameObject(_ left: stat, _ right: stat) -> Bool {
+        left.st_dev == right.st_dev && left.st_ino == right.st_ino
+            && (left.st_mode & mode_t(S_IFMT)) == (right.st_mode & mode_t(S_IFMT))
+    }
+
+    private static func description(_ path: String, _ info: stat) -> String {
+        "\(path) [type=\(kind(info)), mode=0\(String(info.st_mode, radix: 8)), size=\(info.st_size), dev=\(info.st_dev), ino=\(info.st_ino)]"
+    }
+
+    private static func metadata(_ path: String, followingLink: Bool = false) throws -> stat? {
+        var info = stat()
+        let result = followingLink ? stat(path, &info) : lstat(path, &info)
+        if result == 0 { return info }
+        let code = errno
+        if code == ENOENT { return nil }
+        throw NSError(domain: NSPOSIXErrorDomain, code: Int(code), userInfo: [
+            NSFilePathErrorKey: path,
+            NSLocalizedDescriptionKey: L("Could not inspect the filesystem path:") + "\n"
+                + path + "\n" + String(cString: strerror(code)) + " (errno=\(code))"
+        ])
+    }
 
     func node(at path: String) throws -> KeypadThemeNode? {
-        var info = stat()
-        if lstat(path, &info) != 0 {
-            if errno == ENOENT { return nil }
-            throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno), userInfo: [NSFilePathErrorKey: path])
+        let canonical = Self.canonicalSpelling(path)
+        let caches = libraryRoot + "/Caches"
+        let allowed = [8, 9, 10].map { caches + "/TelephonyUI-\($0)" }
+        let parent = (canonical as NSString).deletingLastPathComponent
+        guard Self.isLiteralAbsolutePath(libraryRoot), Self.isLiteralAbsolutePath(canonical),
+              allowed.contains(canonical) || allowed.contains(parent) else {
+            throw KeypadThemeError.unavailable(L("The path is outside the permitted keypad caches.") + "\n" + path)
         }
-        // Reject a symlink at any level, including a replaced Caches directory.
-        guard URL(fileURLWithPath: path).resolvingSymlinksInPath().path == path else {
-            return KeypadThemeNode(kind: .symbolicLink, size: 0)
+
+        // Inspect only the fixed Library anchor and descendants covered by the
+        // existing grant. No extra access to higher system directories is needed.
+        let cache = allowed.contains(canonical) ? canonical : parent
+        var components = [libraryRoot, caches, cache]
+        if canonical != cache { components.append(canonical) }
+        var checked: [(String, stat)] = []
+        for (index, component) in components.enumerated() {
+            guard let info = try Self.metadata(component) else { return nil }
+            let kind = Self.kind(info)
+            if kind == .symbolicLink {
+                return KeypadThemeNode(kind: .symbolicLink, size: Int(info.st_size),
+                    detail: L("A symbolic link was rejected in the keypad path:") + "\n" + Self.description(component, info))
+            }
+            guard index == components.count - 1 || kind == .directory else {
+                throw NSError(domain: NSPOSIXErrorDomain, code: Int(ENOTDIR), userInfo: [
+                    NSFilePathErrorKey: component,
+                    NSLocalizedDescriptionKey: L("An intermediate keypad path is not a directory:")
+                        + "\n" + Self.description(component, info)
+                ])
+            }
+            checked.append((component, info))
         }
-        let type = info.st_mode & mode_t(S_IFMT)
-        let kind: KeypadThemeNode.Kind = type == mode_t(S_IFREG) ? .regularFile
-            : type == mode_t(S_IFDIR) ? .directory : type == mode_t(S_IFLNK) ? .symbolicLink : .other
-        return KeypadThemeNode(kind: kind, size: Int(info.st_size))
+        guard let final = checked.last?.1,
+              let followed = try Self.metadata(canonical, followingLink: true),
+              Self.sameObject(final, followed) else { throw KeypadThemeError.changed(canonical) }
+
+        // Accept the known /var spelling only if it names the same object as the
+        // canonical allowlisted path. Equality does not replace component checks.
+        if canonical != path {
+            guard let alias = try Self.metadata(path, followingLink: true), Self.sameObject(final, alias) else {
+                throw KeypadThemeError.unavailable(L("The path alias identifies a different filesystem object.") + "\n" + path)
+            }
+        }
+        for (component, original) in checked {
+            guard let current = try Self.metadata(component), Self.sameObject(original, current) else {
+                throw KeypadThemeError.changed(component)
+            }
+        }
+        return KeypadThemeNode(kind: Self.kind(final), size: Int(final.st_size),
+                               detail: Self.description(canonical, final))
     }
+}
+
+#if os(iOS)
+private struct KeypadThemeLiveIO: KeypadThemeIO {
+    private let filesystem = KeypadThemeFilesystem()
+
+    func prepareAccess() throws { try Hotd0g.grant("/private/var/mobile/Library") }
+
+    func node(at path: String) throws -> KeypadThemeNode? { try filesystem.node(at: path) }
 
     func children(of directory: String, limit: Int) throws -> [String] {
         var failure: Error?
@@ -489,8 +598,12 @@ private struct KeypadThemeLiveIO: KeypadThemeIO {
     }
 
     func read(_ path: String, limit: Int) throws -> Data {
-        guard let node = try node(at: path), node.kind == .regularFile, node.size <= limit else {
-            throw KeypadThemeError.unavailable(path)
+        guard let node = try node(at: path) else {
+            throw KeypadThemeError.unavailable(path + ": " + L("The path does not exist."))
+        }
+        guard node.kind == .regularFile, node.size >= 0, node.size <= limit else {
+            throw KeypadThemeError.unavailable(L("Expected a regular key image within the size limit. Filesystem details:")
+                                               + "\n" + node.diagnosticDescription)
         }
         let handle = try FileHandle(forReadingFrom: URL(fileURLWithPath: path))
         defer { try? handle.close() }
@@ -500,7 +613,13 @@ private struct KeypadThemeLiveIO: KeypadThemeIO {
     }
 
     func writeExisting(_ path: String, data: Data) throws {
-        guard try node(at: path)?.kind == .regularFile else { throw KeypadThemeError.unavailable(path) }
+        guard let node = try node(at: path) else {
+            throw KeypadThemeError.unavailable(path + ": " + L("The path does not exist."))
+        }
+        guard node.kind == .regularFile else {
+            throw KeypadThemeError.unavailable(L("Expected a regular key image within the size limit. Filesystem details:")
+                                               + "\n" + node.diagnosticDescription)
+        }
         try Hotd0g.write(path, data)
     }
 }

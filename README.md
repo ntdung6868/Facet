@@ -32,7 +32,7 @@ An iOS customization utility for Wallet card artwork, status bar overrides, glob
 
 ### Lock Screen
 
-Open **Tools → Lock Screen** to select **Wallpaper** or **Keypad artwork**.
+Open **Tools → Lock Screen**. **Keypad artwork** opens first, with a theme preview and the import, check and apply actions together. **Wallpaper** remains a separate mode.
 
 #### Wallpaper text and the system Footnote
 
@@ -46,16 +46,22 @@ For supervised devices, **Export footnote profile** creates an unsigned, text-on
 
 **Import keypad theme** accepts ZIP or ZIP-based `.passthm` archives containing a complete 0–9 image set, including TelephonyUI filenames such as `en-2-A B C--white.png`. The importer checks the archive contents after selection. You can preview the artwork and save it in the local theme library. The preview does not accept passcodes.
 
+The selected file is handed directly to a persistent import session. Reading, validation, the ten-key result and errors remain visible after Files closes. The editor shows the selected theme and the app version/build, so an imported theme is distinguishable from a system apply operation. Native cache inspection uses filesystem metadata; Foundation shortening `/private/var` to `/var` does not by itself mark a real directory as a symbolic link. Access and file-type failures retain their diagnostic details.
+
 To try the artwork on the system keypad:
 
 1. Import a complete theme, then select **Check system keypad**. Facet examines existing PNG caches in `TelephonyUI-8`, `TelephonyUI-9` and `TelephonyUI-10` under `/private/var/mobile/Library/Caches`. A successful check must find a complete supported 0–9 set before Apply is enabled.
 2. Select **Apply imported key artwork**. Facet prepares artwork at the existing images' native sizes, saves persistent copies of the originals, writes the replacement images, and reads the files back to verify them. It attempts to roll back failed writes and reports any rollback failure.
 3. Check the actual Lock Screen appearance. **File readback verifies the written bytes; appearance and cache reload behavior still require on-device validation, including on iOS 27.3 RC.** Facet does not automatically respring or reboot.
-4. Use **Restore original key artwork** to restore and verify the saved images.
+4. Use **Restore saved key artwork** to restore and verify the saved images. The first backup contains the artwork already on the phone before Facet changed it, including artwork installed by another app; it is not necessarily Apple's factory artwork.
 
 Cache discovery, file access or unsupported image layouts can prevent Apply from becoming available. The implementation targets detected existing files; it does not assume that every iOS version uses the same cache folder or filenames. Palette, photo, text position and Small keys controls affect the preview or wallpaper; applying keypad artwork uses the imported digit images and the system images' native dimensions.
 
 To check the editor and renderer on macOS 13 or later, run `scripts/test-lock-screen.sh` with a Swift 5.9+ toolchain. The first run fetches the pinned ZIPFoundation dependency. These tests do not establish that system cache writes or their visual effect work on an iPhone.
+
+`scripts/test-keypad-artwork.sh` also tests the live path-classification helper against real isolated macOS directories, `/var` aliases, symbolic links and permission failures, alongside synthetic backup/write/rollback checks. `scripts/test-lock-screen.sh` exercises the observable import session, result delivery, cancellation, errors and stale callbacks in addition to archive validation.
+
+With Xcode, an iOS Simulator runtime and XcodeGen installed, `scripts/test-keypad-ui.sh` tests the unchanged production editor and importer in an isolated simulator host. It selects synthetic `.passthm` and ZIP files through Apple's Files picker, checks cancellation/reopening and preservation of the current theme after a malformed import, and captures English/Vietnamese light/dark screenshots. Native access is unavailable in this host. Full-app startup, physical-device cache changes, iCloud and third-party file providers remain outside this UI test's scope. The script retains its logs, source hashes and result bundle in `KEYPAD_UI_RESULT_DIR`, defaulting to `$RUNNER_TEMP/facet-keypad-ui-results` in CI, and fails explicitly if its prerequisites are missing.
 
 ## Screenshots
 
